@@ -283,7 +283,7 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
         </div>
       ))}
       {note === null ? null : <p class="tkr-game-state" role="status">{note}</p>}
-      {undoRemoval === null ? null : <CommandButton command="game.undoRemoveGroup" class="tkr-game-undo">Undo Group Removal</CommandButton>}
+      {undoRemoval === null ? null : <CommandButton command="game.undoRemoveGroup" class="tkr-game-undo">Restore Removed Group</CommandButton>}
       <div ref={root} class="tkr-game-groups">
         {(groups ?? []).map((group) => {
           const collapsedGroup = collapsed.has(group.kind);
@@ -373,17 +373,27 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
                           <IconGlyph icon="info" />
                         </button>
                       )}
-                      {isCurrent && names !== undefined && canEditDetails === true ? (
-                        <CommandButton command="game.editDetails" class="tkr-game-row-action" aria-label="Edit friendly name">
-                          <IconGlyph icon="draw" />
-                        </CommandButton>
-                      ) : null}
-                      {isCurrent && ready === true ? (
+                      {names === undefined ? null : isCurrent && ready === true ? (
+                        // Opening the menu is disclosure, not an action (ADR 0038 decision 1); its items are the commands.
                         // No file name in this label: the row's own button is the one named after the file.
-                        <CommandButton command="game.moveToGroup" class="tkr-game-row-action" aria-label="Move to group">
-                          <IconGlyph icon="move" />
-                        </CommandButton>
-                      ) : null}
+                        <button
+                          type="button"
+                          class="tkr-game-row-action"
+                          data-editor-commands="exclude"
+                          aria-label="File actions"
+                          aria-haspopup="menu"
+                          onClick={(event) => {
+                            setHeading(null);
+                            setMenuAt(file.path);
+                            menu.onContextMenu(event);
+                          }}
+                        >
+                          <IconGlyph icon="more" />
+                        </button>
+                      ) : (
+                        // The same room on every row, so none changes height as the selection moves under the pointer.
+                        <span class="tkr-game-row-action" aria-hidden="true" />
+                      )}
                       {description === null ? null : <span id={descriptionId} class="tkr-game-description" role="tooltip">{description}</span>}
                       {menuAt === file.path ? menu.menu : null}
                     </li>

@@ -324,14 +324,14 @@ export const GAME_DRAWER_COMMANDS = defineCommands<GameDrawerCommandContext>([
   {
     id: "game.removeGroup",
     label: "Remove Group",
-    description: "Removes the selected group of the Game list, or the group of the selected file. Its files return to the category, ungrouped; none is deleted. Undo Group Removal brings it back.",
+    description: "Removes the selected group of the Game list, or the group of the selected file. Its files return to the category, ungrouped; none is deleted. Restore Removed Group brings it back.",
     category: "Edit",
     enabled: (game) => game.canChangeGroup,
     run: (game) => game.removeGroup(),
   },
   {
     id: "game.undoRemoveGroup",
-    label: "Undo Group Removal",
+    label: "Restore Removed Group",
     description: "Brings back the group just removed, with its files, unless the project file has changed since.",
     category: "Edit",
     enabled: (game) => game.canUndoRemoveGroup,

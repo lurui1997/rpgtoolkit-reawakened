@@ -607,7 +607,12 @@ test("the Game list's groups are made, filled, renamed, removed and brought back
   ok(before.ok);
 
   await act(() => { boardRow().focus(); boardRow().dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
-  await run("game.moveToGroup");
+  // The touch way in: the selected row's button opens its menu, and every other row keeps the same room.
+  const rows = [...s.el.querySelectorAll(".tkr-game-row")];
+  ok(rows.every((entry) => entry.querySelector(".tkr-game-row-action") !== null), "each row holds the room");
+  await click(boardRow().closest("li")!.querySelector('button[aria-label="File actions"]')!);
+  const item = [...s.el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((node) => node.textContent?.startsWith("Move to Group"));
+  await click(item!);
   await fill("Towns");
   ok(s.el.querySelector("dialog.tkr-asset-details") === null, s.el.textContent ?? "");
   equal(toggle()?.querySelector(".tkr-game-group-label")?.textContent, "Towns");
