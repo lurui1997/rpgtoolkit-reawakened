@@ -184,7 +184,7 @@ export async function reviewRename(fs: Storage, projectId: string, layout: Proje
   const { sure, unsure } = spellingsOf(relative, inside);
   const swap = referenceSwap(sure, oldName, newName);
   const doubtful = unsure === null ? null : referenceSwap(new Set([unsure]), oldName, newName);
-  for (const path of unread) if (within(folder, path)) doubts.push({ path, reason: "Cannot read" });
+  for (const path of unread) if (foldPath(path) === foldPath(folder) || within(folder, path)) doubts.push({ path, reason: "Cannot read" });
   for (const path of refer) {
     const extension = (extensionOf(foldId(path)) ?? "").replace(/^\./, "");
     const format = CODECS[extension];
