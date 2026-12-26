@@ -1,6 +1,6 @@
 # The project document (`.tkrproj`)
 
-**Status: decided contract, first slice, `1.0.0-pre.1`.** Not implemented yet. This is a **Reawakened rule** for the editor's own metadata, not a Toolkit 3.1 behaviour. It registers only what [names, descriptions and groups](native-presentation.md) need; the rest of the project document is [still open](#not-decided-here) under [#3234](https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/3234). It sits on the common rules of [native-contracts.md](native-contracts.md). The schema is [tkr-project.schema.json](../schemas/tkr-project.schema.json).
+**Status: decided contract, first slice, `1.0.0-pre.1`.** `packages/native-data` reads and edits it. This is a **Reawakened rule** for the editor's own metadata, not a Toolkit 3.1 behaviour. It registers only what [names, descriptions and groups](native-presentation.md) need; the rest of the project document is [still open](#not-decided-here) under [#3234](https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/3234). It sits on the common rules of [native-contracts.md](native-contracts.md). The schema is [tkr-project.schema.json](../schemas/tkr-project.schema.json).
 
 **How it was decided.** The slice was taken on 2026-12-26 by the coordinating agent session under the owner's delegation, "Use your best recommendations". The owner has not ruled on it explicitly. It can be revisited.
 
