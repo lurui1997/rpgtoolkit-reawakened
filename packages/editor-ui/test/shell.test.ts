@@ -10,6 +10,7 @@ import { WorkbenchCommandBar, type CommandPaletteProps } from "../dist/command-p
 import {
   asMainDocument,
   createAssetPicker,
+  createAssetPresentations,
   createCommandRegistry,
   createDocumentIdentity,
   openProgramDocument,
@@ -81,6 +82,7 @@ interface Setup {
   readonly downloadCalls: string[];
 }
 interface ShellOverrides {
+  readonly names?: boolean;
   readonly launcher?: Launcher;
   readonly projectLayoutForPath?: (path: string | null) => { readonly projectFolder: string };
   readonly projectLayout?: { readonly projectFolder: string };
@@ -195,6 +197,10 @@ async function setup(
           if (result.ok && result.via === "document") tabs.open(result.document);
         });
       },
+      ...(overrides.names === true ? { presentations: createAssetPresentations({ projectId: "memory-project", fs: host.fs, workspace, show: async (path) => {
+        const result = await tree.open(path);
+        if (result.ok && result.via === "document") tabs.open(result.document);
+      }, document: workspace.document }) } : {}),
       onPackage: packageAction,
       onDownload: async (artifact) => {
         downloadCalls.push(artifact.fileName);
@@ -505,6 +511,64 @@ test("the Game panel groups files by what they are, offers only files with an ed
   equal(document.activeElement?.getAttribute("aria-label"), "Misc/readme.txt, no editor for this file yet", "arrow keys move on through the groups");
   await key(document.activeElement ?? s.el, "ArrowDown");
   equal(document.activeElement?.getAttribute("aria-label"), "Misc/readme.txt, no editor for this file yet", "and stop at the last file");
+});
+
+test("a friendly name is set, shown beside the file name, described and cleared from the Game list with the keyboard (#3186)", async () => {
+  const s = await setup(["folderWrite"], FILES, { names: true });
+  await act(() => { s.layout.show("game"); });
+  await settle();
+  const boardRow = (): HTMLButtonElement => s.el.querySelector<HTMLButtonElement>('.tkr-game-file[data-path="Boards/village.brd"]')!;
+  const before = await s.host.fs.read("Boards/village.brd");
+  ok(before.ok);
+  equal((await s.host.fs.stat("project.tkrproj")).ok, false, "showing the list writes nothing");
+
+  const rename = async (name: string, description: string): Promise<void> => {
+    await act(() => { boardRow().focus(); boardRow().dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+    await click(boardRow());
+    await act(() => { boardRow().focus(); });
+    await key(boardRow(), "F2", { shiftKey: true });
+    const dialog = s.el.querySelector("dialog.tkr-asset-details");
+    ok(dialog !== null && dialog !== undefined, "Shift+F2 opens the dialog");
+    const input = dialog.querySelector("input")!;
+    const text = dialog.querySelector("textarea")!;
+    await act(() => { input.value = name; input.dispatchEvent(new Event("input", { bubbles: true })); text.value = description; text.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(dialog.querySelector('[data-command="details.apply"]')!);
+    ok(s.el.querySelector("dialog.tkr-asset-details") === null, `a saved name closes the dialog: ${dialog.textContent}`);
+    ok(document.activeElement === boardRow(), `the row has the keyboard again, not ${document.activeElement?.outerHTML.slice(0, 120)}`);
+  };
+
+  await rename("Village square", "Where the story starts.");
+  equal(boardRow().querySelector(".tkr-game-file-name")?.textContent, "Village square");
+  equal(boardRow().querySelector(".tkr-named-file")?.textContent, "village.brd");
+  equal(boardRow().getAttribute("aria-label"), "Village square, Boards/village.brd");
+  const described = s.el.querySelector(`#${boardRow().getAttribute("aria-describedby")}`);
+  equal(described?.textContent, "Where the story starts.");
+  const disclose = button(s.el, "Show description, Village square");
+  await click(disclose);
+  equal(disclose.getAttribute("aria-expanded"), "true");
+  await key(boardRow(), "Escape");
+  equal(boardRow().closest("li")?.getAttribute("data-dismissed"), "true");
+  const after = await s.host.fs.read("Boards/village.brd");
+  ok(after.ok);
+  deepEqual(after.value, before.value, "the board file is untouched");
+
+  await rename("", "");
+  equal(boardRow().querySelector(".tkr-game-file-name")?.textContent, "village.brd");
+  equal(boardRow().getAttribute("aria-describedby"), null);
+
+  const other = [...s.el.querySelectorAll<HTMLButtonElement>(".tkr-game-file[data-path]")].find((row) => row !== boardRow())!;
+  await act(() => { other.focus(); other.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+  equal(other.tabIndex, 0, "the row that holds the keyboard is the current one, which Shift+F2 acts on");
+
+  // The palette offers it, and the list is no focus scope: an open editor keeps its own commands.
+  equal(s.el.querySelector(".tkr-game[data-tkr-command-scope]"), null);
+  await act(() => { boardRow().focus(); });
+  await key(boardRow(), "P", { ctrlKey: true, shiftKey: true });
+  const search = s.el.ownerDocument.querySelector<HTMLInputElement>(".tkr-command-palette-overlay input")!;
+  await act(() => { search.value = "Edit Friendly Name"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  await key(search, "Enter");
+  await settle();
+  ok(s.el.querySelector("dialog.tkr-asset-details") !== null, "running it from the palette opens the dialog");
 });
 
 test("tabs show unsaved work, move with the arrow keys, and a refused close says why and keeps the document", async () => {

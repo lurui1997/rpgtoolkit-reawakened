@@ -1,4 +1,4 @@
-import { bindCommands, createCommandRegistry, defineCommands, kindForPath, PROJECT_COMMANDS, type AnyDocument, type CommandRegistry, type DocumentWorkspace, type Launcher, type LayoutModel, type PackageArtifact, type ProjectCommandContext, type ProjectLayout, type ProjectTree, type SessionMessageLog, type Tabs, type TreeOpenResult, type TreeRow, type Visits, type WorkbenchCommand } from "@tk-reawakened/editor-model";
+import { bindCommands, createCommandRegistry, defineCommands, kindForPath, PROJECT_COMMANDS, type AnyDocument, type AssetPresentations, type CommandRegistry, type DocumentWorkspace, type Launcher, type LayoutModel, type PackageArtifact, type ProjectCommandContext, type ProjectLayout, type ProjectTree, type SessionMessageLog, type Tabs, type TreeOpenResult, type TreeRow, type Visits, type WorkbenchCommand } from "@tk-reawakened/editor-model";
 import { PANEL_SIZE_STEP } from "@tk-reawakened/editor-model";
 import type { FileSystemService, NativeMenuService, RunHandle } from "@tk-reawakened/platform-services";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -97,6 +97,8 @@ export interface ShellProps {
   readonly onOpenPath: (path: string) => void;
   /** Import the board selected in Files as a same-stem scene; resolves to a person-facing failure, or `null` on success or cancel. */
   readonly onImportBoard?: (path: string) => Promise<string | null>;
+  /** Friendly names and descriptions for the Game panel; without it the panel shows file names. */
+  readonly presentations?: AssetPresentations;
   /** Make the selected SoundFont the owning game's default; resolves to the sentence to show, or `null`. */
   readonly onUseAsGameSoundFont?: (path: string) => Promise<string | null>;
   /** The Files panel preflights and constructs an immutable package proposal; nothing is written. */
@@ -226,7 +228,7 @@ const NEW_MENU = ["file.new.board", "file.new.animation", "file.new.program", "f
  * one navigator that shows Game or Files; and the document tabs. Project actions are `PROJECT_COMMANDS` (ADR 0038), so
  * the New menu, the application menu's File list and the palette all run the same commands.
  */
-export function Shell({ layout, tabs, tree, projectLayout, projectLayoutForPath, mainForPath, browserContextForPath, browserCurationPortForPath, fs, projectName, workspace, outputLog, commands, nativeMenu, extraCommands, contextCommands, menuIconUrl, onOpened, onOpenPath, onImportBoard, onUseAsGameSoundFont, onPackage, onDownload, onEditorElement, onSplitEditorElement, onInspectorElement, onCharacterInspectorElement, onToggleBoardInspector, splitState, onSelectSplitDocument, onEditorFocus, onNewBoard, onNewAnimation, onRecovery, onDownloadProject, onNewProgram, onNewFont, onNewAnimatedTile, onOpenPreferences, browser, version, launcher, creatorTests, problems, main, runSetups, runMemory, onRun, visits, onReturnFromVisit }: ShellProps) {
+export function Shell({ layout, tabs, tree, projectLayout, projectLayoutForPath, mainForPath, browserContextForPath, browserCurationPortForPath, fs, projectName, workspace, outputLog, commands, nativeMenu, extraCommands, contextCommands, menuIconUrl, onOpened, onOpenPath, onImportBoard, onUseAsGameSoundFont, presentations, onPackage, onDownload, onEditorElement, onSplitEditorElement, onInspectorElement, onCharacterInspectorElement, onToggleBoardInspector, splitState, onSelectSplitDocument, onEditorFocus, onNewBoard, onNewAnimation, onRecovery, onDownloadProject, onNewProgram, onNewFont, onNewAnimatedTile, onOpenPreferences, browser, version, launcher, creatorTests, problems, main, runSetups, runMemory, onRun, visits, onReturnFromVisit }: ShellProps) {
   // The Game panel reads the project again whenever a tab opens or closes, as well as when the host says files changed.
   const tabsSnapshot = useDocumentSnapshot(tabs);
   const splitPane = useDocumentSnapshot(splitState ?? EMPTY_SPLIT_PANE);
@@ -357,9 +359,9 @@ export function Shell({ layout, tabs, tree, projectLayout, projectLayoutForPath,
     },
   })), [onReturnFromVisit, visits, visitSnapshot.canReturn]);
   const returnPaletteCommands = useMemo(() => createCommandRegistry(returnCommands), [returnCommands]);
-  const paletteSources = contextCommands === undefined
-    ? [projectCommands, splitCommands, outputCommands, ...(problems === undefined ? [] : [problemsCommands]), ...(onReturnFromVisit === undefined ? [] : [returnPaletteCommands])]
-    : [projectCommands, splitCommands, outputCommands, ...(problems === undefined ? [] : [problemsCommands]), contextCommands, ...(onReturnFromVisit === undefined ? [] : [returnPaletteCommands])];
+  const [gameCommands, setGameCommands] = useState<CommandRegistry | null>(null);
+  const paletteSources = [projectCommands, splitCommands, outputCommands, ...(problems === undefined ? [] : [problemsCommands]), ...(gameCommands === null ? [] : [gameCommands]),
+    ...(contextCommands === undefined ? [] : [contextCommands]), ...(onReturnFromVisit === undefined ? [] : [returnPaletteCommands])];
   const hostCommands = useMemo(() => createCommandRegistry([...(workbenchExtraCommands ?? []), ...(onReturnFromVisit === undefined ? [] : returnCommands)]), [workbenchExtraCommands, returnCommands, onReturnFromVisit]);
   return (
     <CommandProvider commands={projectCommands}>
@@ -434,7 +436,7 @@ export function Shell({ layout, tabs, tree, projectLayout, projectLayoutForPath,
       }
       panels={{
         files: <FilesView tree={tree} onOpened={onOpened} {...(onImportBoard === undefined ? {} : { onImportBoard })} {...(onUseAsGameSoundFont === undefined ? {} : { onUseAsGameSoundFont })} />,
-        game: <GameView fs={fs} layout={activeLayout} onOpen={onOpenPath} version={[version, tabsSnapshot.tabs.length]} openPath={openFile} collapseRequests={collapseGame} collapseAnswered={collapseGameAnswered} />,
+        game: <GameView fs={fs} layout={activeLayout} onOpen={onOpenPath} version={[version, tabsSnapshot.tabs.length]} openPath={openFile} collapseRequests={collapseGame} collapseAnswered={collapseGameAnswered} onCommands={setGameCommands} {...(presentations === undefined ? {} : { names: presentations })} />,
         ...(browserForShelf === undefined ? {} : { tileset: shelfOwnsInspector ? null : <TilesetBrowser key={browserKey} context={browserForShelf} /> }),
         ...(creatorTests === undefined ? {} : { tests: <TestsView controller={creatorTests} /> }),
         ...(workspace === undefined || historyPanel === undefined ? {} : { history: <DocumentHistoryView workspace={workspace} files={historyPanel.files} activePath={active} {...(historyPanel.scm === undefined ? {} : { scm: historyPanel.scm })} {...(historyPanel.projectName === undefined ? {} : { projectName: historyPanel.projectName })} openCurationReview={historyPanel.openCurationReview ?? null} {...(historyPanel.mountPreview === undefined ? {} : { mountPreview: historyPanel.mountPreview })} {...(historyPanel.offer === undefined ? {} : { offerIgnore: historyPanel.offer.isEnabled, onNeverOfferIgnore: historyPanel.offer.onNever })} /> }),

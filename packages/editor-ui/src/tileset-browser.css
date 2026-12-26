@@ -2571,6 +2571,130 @@ fieldset.tkr-web-project-controls {
   font-weight: 600 !important;
 }
 
+/* Friendly names (#3186): the row keeps its file name under a friendly one, and long text wraps. */
+.tkr-game-group > ul > li.tkr-game-row {
+  flex-wrap: wrap;
+  align-items: center;
+  position: relative;
+}
+
+.tkr-game-row > .tkr-game-file {
+  flex: 1 1 0%;
+  inline-size: auto;
+}
+
+/* The open file's mark covers its whole row, the row's buttons too, so it still reaches the resize handle (#5007). */
+.tkr-game-group li.tkr-game-row:has(> .tkr-game-file[aria-current="true"]) {
+  background: var(--tkr-accent-subtle);
+  border-radius: var(--tkr-radius-sm);
+  box-shadow: inset 0 0 0 1px var(--tkr-selection-border);
+}
+
+.tkr-game-row > .tkr-game-file[aria-current="true"] {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+.tkr-named {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.tkr-named > .tkr-game-file-name,
+.tkr-named-file {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tkr-named-file {
+  font-weight: 400;
+  color: var(--tkr-fg-muted);
+}
+
+.tkr-game-file[aria-current="true"] .tkr-named-file {
+  color: inherit;
+}
+
+/* With the file name shown underneath, its extension says the kind, and the friendly name gets the width. */
+.tkr-game-file:has(.tkr-named-file) > .tkr-nav-kind {
+  display: none;
+}
+
+.tkr-game-row > .tkr-game-row-action {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  padding: 0;
+  color: var(--tkr-fg-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--tkr-radius-sm);
+}
+
+.tkr-game-row > .tkr-game-row-action svg {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+}
+
+/* The description opens inside its row, on hover, focus or the disclosure: a floating one is clipped by the scrolling list. */
+.tkr-game-description {
+  display: none;
+  flex-basis: 100%;
+  padding: 0.25rem 0.375rem 0.25rem 1.25rem;
+  font-size: var(--tkr-text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--tkr-fg-primary);
+  background: var(--tkr-bg-elevated);
+  border: 1px solid var(--tkr-border-strong);
+  border-radius: var(--tkr-radius-sm);
+}
+
+.tkr-game-row:hover > .tkr-game-description,
+.tkr-game-row:focus-within > .tkr-game-description,
+.tkr-game-row[data-expanded="true"] > .tkr-game-description {
+  display: block;
+}
+
+.tkr-game-row[data-dismissed="true"]:not([data-expanded="true"]) > .tkr-game-description {
+  display: none;
+}
+
+.tkr-asset-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+}
+
+.tkr-asset-details {
+  inline-size: min(28rem, 92vw);
+}
+
+.tkr-asset-details h2,
+.tkr-asset-details p {
+  margin: 0;
+}
+
+.tkr-asset-details-file {
+  color: var(--tkr-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.tkr-asset-details textarea {
+  resize: vertical;
+}
+
+.tkr-asset-details-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 .tkr-game-state,
 .tkr-game-problem {
   margin: 0;
