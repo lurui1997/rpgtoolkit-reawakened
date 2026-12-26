@@ -751,7 +751,14 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
       let retainedSlots: RetainedSlots | undefined;
       if (!changed && restoring && isTileset(path)) {
         const saved = await savedCurrent(path);
-        const protection = protectSavedSlots(path, saved, bytes, discardHistory);
+        // A move takes no slot away: these exact bytes are being written under another name.
+        let movedAway = false;
+        for (const other of bytes === null && saved !== null ? targets : []) {
+          if (other === target) continue;
+          // Written by this capture, or still there because the move never removed it.
+          if ("bytes" in other && other.bytes !== null && sameBytes(other.bytes, saved) || sameBytes(await savedCurrent(other.path), saved)) movedAway = true;
+        }
+        const protection = movedAway ? null : protectSavedSlots(path, saved, bytes, discardHistory);
         if (protection !== null) {
           if (!sameBytes(before, saved)) throw new Error(`${path} has unsaved changes; save or discard them before restoring an older tileset layout.`);
           if ("keep" in protection) {
@@ -1099,7 +1106,14 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
             throw new Error(`${file.path} no longer matches either version in this checkpoint; the newer saved file was kept.`);
           }
         }
-        if (tileset) {
+        // A file may go when its exact bytes are already on disk under the name this group moved them to.
+        let movedAway = false;
+        if (bytes === null) {
+          for (const other of group.files) {
+            if (other !== file && other.after === file.before && await diskHash(other.path) === file.before) movedAway = true;
+          }
+        }
+        if (tileset && !movedAway) {
           const oldCount = savedTileset(file.path, saved)?.tiles.length ?? 0;
           if (oldCount > 0 && (savedTileset(file.path, bytes)?.tiles.length ?? 0) < oldCount) {
             throw new Error(`${keptSlots([1, oldCount])} A recovery write cannot remove saved slots. Choose the older version again to restore compatible pixels.`);

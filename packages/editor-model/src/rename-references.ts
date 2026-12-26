@@ -7,7 +7,7 @@
  */
 
 import {
-  BinaryReader, foldPath, readAnimation, readBattleBackground, readBoard, readCharacter, readEnemy, readItem,
+  ASSET_FOLDERS, BinaryReader, asciiLower, foldPath, readAnimation, readBattleBackground, readBoard, readCharacter, readEnemy, readItem,
   readMainFile, readSpecialMove, readStatusEffect, readTileAnimation, readTileBitmap, utf8Decode, utf8Encode,
   writeAnimation, writeBattleBackground, writeBoard, writeCharacter, writeEnemy, writeItem, writeMainFile,
   writeSpecialMove, writeStatusEffect, writeTileAnimation, writeTileBitmap, type Result,
@@ -15,7 +15,7 @@ import {
 import { extensionOf, foldId, setProjectMembership, setResourcePresentation, type ProjectEditResult } from "@tk-reawakened/native-data";
 import type { FileSystemService } from "@tk-reawakened/platform-services";
 import { loadProjectMetadata } from "./project-metadata.ts";
-import type { ProjectLayout } from "./reserved-folders.ts";
+import { projectLayoutOfMain, type ProjectLayout } from "./reserved-folders.ts";
 
 export type RenameUpdate = { readonly path: string; readonly before: Uint8Array; readonly after: Uint8Array };
 
@@ -64,6 +64,9 @@ function folded(bytes: Uint8Array): string {
   return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
+/** Whether `bytes` contain the file name `name` anywhere, ignoring the case of A to Z. */
+export const mentions = (bytes: Uint8Array, name: string): boolean => folded(bytes).includes(folded(utf8Encode(name)));
+
 /** Every string in a decoded model that `swap` changes, changed. Byte arrays are left alone. */
 function replaceStrings(value: unknown, swap: (text: string) => string | null, found: { count: number }): unknown {
   if (typeof value === "string") {
@@ -78,16 +81,9 @@ function replaceStrings(value: unknown, swap: (text: string) => string | null, f
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, replaceStrings(entry, swap, found)]));
 }
 
-/**
- * The stored spellings of the file at `relative` (to the game's folder): with or without its type folder,
- * either slash, any case of A to Z. A tileset's tiles are named by the file and a number.
- */
-function referenceSwap(relative: string, newName: string): (text: string) => string | null {
-  const full = slashes(relative);
-  const slash = full.indexOf("/");
-  const spellings = new Set(slash < 0 ? [full] : [full, full.slice(slash + 1)]);
-  const oldName = full.slice(full.lastIndexOf("/") + 1);
-  const tiles = /\.(tst|iso)$/.test(oldName);
+/** A rewrite of the strings that spell one of `spellings`. A tileset's tiles are named by the file and a number. */
+function referenceSwap(spellings: ReadonlySet<string>, oldName: string, newName: string): (text: string) => string | null {
+  const tiles = /\.(tst|iso)$/.test(slashes(oldName));
   return (text) => {
     const wanted = slashes(text);
     const digits = tiles ? /\d*$/.exec(wanted)![0] : "";
@@ -96,7 +92,23 @@ function referenceSwap(relative: string, newName: string): (text: string) => str
   };
 }
 
-type Storage = Pick<FileSystemService, "listProject" | "readProject">;
+const TYPE_FOLDERS: ReadonlySet<string> = new Set(Object.values(ASSET_FOLDERS).map(asciiLower));
+
+/**
+ * How the file at `relative` (to the game's folder) is spelled by what refers to it: with its type folder, or bare
+ * inside it. A bare name means the file only when it sits in a type folder and no other type folder has one like it;
+ * `unsure` is a bare name that could mean another file, which is listed and never rewritten.
+ */
+function spellingsOf(relative: string, others: readonly string[]): { readonly sure: ReadonlySet<string>; readonly unsure: string | null } {
+  const full = slashes(relative);
+  const slash = full.indexOf("/");
+  if (slash < 0 || !TYPE_FOLDERS.has(full.slice(0, slash))) return { sure: new Set(slash < 0 ? [] : [full]), unsure: null };
+  const bare = full.slice(slash + 1);
+  const twin = others.map(slashes).some((other) => other !== full && other.slice(other.indexOf("/") + 1) === bare && TYPE_FOLDERS.has(other.slice(0, other.indexOf("/"))));
+  return twin ? { sure: new Set([full]), unsure: bare } : { sure: new Set([full, bare]), unsure: null };
+}
+
+type Storage = Pick<FileSystemService, "list" | "listProject" | "readProject">;
 
 async function projectFiles(fs: Storage, projectId: string, folder: string): Promise<{ files: string[]; unread: string[] }> {
   const files: string[] = [];
@@ -138,20 +150,42 @@ async function movedMetadata(fs: Storage, projectId: string, layout: ProjectLayo
   return { path: metadata.path, before: metadata.bytes, after: utf8Encode(text) };
 }
 
+const isMainFile = (path: string): boolean => /(^|\/)main\/[^/]+\.gam$/i.test(path);
+
+const within = (folder: string, path: string): boolean => folder === "" || foldPath(path).startsWith(`${foldPath(folder)}/`);
+
+/**
+ * The folder of the game that owns `path`, and the files that may refer to it: that folder's own, leaving out another
+ * game's inside it, and the main files that declare it wherever they sit.
+ */
+async function owningGame(fs: Storage, projectId: string, fallback: ProjectLayout, path: string, files: readonly string[]): Promise<{ folder: string; refer: string[] }> {
+  const trim = (folder: string): string => folder.replace(/^\/+|\/+$/g, "");
+  const mains = new Map<string, string>();
+  for (const main of files.filter(isMainFile)) mains.set(main, trim((await projectLayoutOfMain(fs, projectId, main)).projectFolder));
+  const folders = [...new Set([...mains.values(), trim(fallback.projectFolder)])].filter((folder) => folder !== "");
+  const folder = folders.filter((candidate) => within(candidate, path)).sort((a, b) => b.length - a.length)[0] ?? "";
+  const nested = folders.filter((other) => other.length > folder.length && within(folder, other));
+  const own = files.filter((file) => within(folder, file) && !nested.some((other) => within(other, file)) && (!mains.has(file) || foldPath(mains.get(file)!) === foldPath(folder)));
+  const elsewhere = [...mains].filter(([main, declared]) => foldPath(declared) === foldPath(folder) && !own.includes(main)).map(([main]) => main);
+  return { folder, refer: [...own, ...elsewhere] };
+}
+
 /** Read the game's files and say what renaming `from` (a workspace path) to `newName` in the same folder would do. */
 export async function reviewRename(fs: Storage, projectId: string, layout: ProjectLayout, from: string, newName: string): Promise<RenameReview> {
-  const folder = layout.projectFolder.replace(/^\/+|\/+$/g, "");
   const updates: RenameUpdate[] = [];
   const doubts: { path: string; reason: RenameDoubt }[] = [];
   const oldName = from.slice(from.lastIndexOf("/") + 1);
   // Names are matched ignoring A to Z case, so a change of case alone breaks nothing.
-  if ((folder !== "" && !foldPath(from).startsWith(`${foldPath(folder)}/`)) || foldPath(oldName) === foldPath(newName)) return { updates, doubts };
+  if (foldPath(oldName) === foldPath(newName)) return { updates, doubts };
+  const { files, unread } = await projectFiles(fs, projectId, "");
+  const { folder, refer } = await owningGame(fs, projectId, layout, from, files);
   const relative = folder === "" ? from : from.slice(folder.length + 1);
-  const swap = referenceSwap(relative, newName);
-  const mention = folded(utf8Encode(oldName));
-  const { files, unread } = await projectFiles(fs, projectId, folder);
-  for (const path of unread) doubts.push({ path, reason: "Cannot read" });
-  for (const path of files) {
+  const inside = files.filter((file) => within(folder, file)).map((file) => folder === "" ? file : file.slice(folder.length + 1));
+  const { sure, unsure } = spellingsOf(relative, inside);
+  const swap = referenceSwap(sure, oldName, newName);
+  const doubtful = unsure === null ? null : referenceSwap(new Set([unsure]), oldName, newName);
+  for (const path of unread) if (within(folder, path)) doubts.push({ path, reason: "Cannot read" });
+  for (const path of refer) {
     const extension = (extensionOf(foldId(path)) ?? "").replace(/^\./, "");
     const format = CODECS[extension];
     if (format === undefined && !isText(extension)) continue;
@@ -163,11 +197,14 @@ export async function reviewRename(fs: Storage, projectId: string, layout: Proje
     const bytes = read.value;
     const decoded = format?.read(new BinaryReader(bytes));
     if (decoded === undefined || !decoded.ok) {
-      if (folded(bytes).includes(mention)) doubts.push({ path, reason: "May mention it" });
+      if (mentions(bytes, oldName)) doubts.push({ path, reason: "May mention it" });
       continue;
     }
     const found = { count: 0 };
     const changed = replaceStrings(decoded.value, swap, found);
+    const maybe = { count: 0 };
+    if (doubtful !== null) replaceStrings(decoded.value, doubtful, maybe);
+    if (maybe.count > 0) doubts.push({ path, reason: "May mention it" });
     if (found.count === 0) continue;
     // Only a file that writes back unchanged can be rewritten without altering anything else in it.
     const same = format!.write(decoded.value as never);
@@ -175,7 +212,7 @@ export async function reviewRename(fs: Storage, projectId: string, layout: Proje
     if (written?.ok === true) updates.push({ path, before: bytes, after: written.value });
     else doubts.push({ path, reason: "Cannot rewrite" });
   }
-  const moved = await movedMetadata(fs, projectId, layout, relative, `${relative.slice(0, relative.length - oldName.length)}${newName}`);
+  const moved = await movedMetadata(fs, projectId, { projectFolder: folder }, relative, `${relative.slice(0, relative.length - oldName.length)}${newName}`);
   if (moved !== null) {
     if ("doubt" in moved) doubts.push({ path: moved.doubt, reason: "Cannot rewrite" });
     else updates.push(moved);

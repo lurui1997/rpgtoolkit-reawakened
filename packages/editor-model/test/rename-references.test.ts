@@ -6,22 +6,22 @@ import { BinaryReader, readMainFile, utf8Decode, utf8Encode, writeMainFile } fro
 import { platformError } from "@tk-reawakened/platform-services";
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
 import { createDocumentWorkspace, createProjectTree } from "../src/index.ts";
-import { exampleBoard, exampleCharacter, exampleMain } from "./fixtures.ts";
+import { exampleBoard, exampleCharacter, exampleMain, exampleTileset } from "./fixtures.ts";
 
 const ID = "memory-project";
 
 /** A main file whose first board is `board`. */
-function mainStartingAt(board: string): Uint8Array {
+function mainStartingAt(board: string, projectPath = ""): Uint8Array {
   const read = readMainFile(new BinaryReader(exampleMain(9)));
   if (!read.ok) throw new Error("fixture");
-  const written = writeMainFile({ ...read.value, initBoard: board });
+  const written = writeMainFile({ ...read.value, initBoard: board, projectPath });
   if (!written.ok) throw new Error(written.error.message);
   return written.value;
 }
 
 const PROJECT = "contract: project\nversion: 1.0.0-pre.1\nresourcePresentation:\n  - asset: Boards/village.brd\n    presentation:\n      friendlyName: The village\n";
 
-function setup(options: { readonly answer?: "rename" | "cancel"; readonly atomic?: boolean } = {}) {
+function setup(options: { readonly answer?: "rename" | "cancel"; readonly atomic?: boolean; readonly files?: Record<string, Uint8Array> } = {}) {
   const host = createMemoryPlatformServices({
     files: {
       "Main/example.gam": mainStartingAt("village.brd"),
@@ -29,6 +29,7 @@ function setup(options: { readonly answer?: "rename" | "cancel"; readonly atomic
       "Chrs/hero.tem": exampleCharacter(),
       "Prg/start.prg": utf8Encode('send("Village.brd", 1, 1, 1)\n'),
       "project.tkrproj": utf8Encode(PROJECT),
+      ...options.files,
     },
   });
   const asked: string[] = [];
@@ -46,11 +47,11 @@ function setup(options: { readonly answer?: "rename" | "cancel"; readonly atomic
     const found = await host.fs.readProject(ID, path);
     return found.ok ? found.value : null;
   };
-  const initialBoard = async (): Promise<string> => {
-    const decoded = readMainFile(new BinaryReader((await read("Main/example.gam"))!));
+  const initialBoard = async (main = "Main/example.gam"): Promise<string> => {
+    const decoded = readMainFile(new BinaryReader((await read(main))!));
     return decoded.ok ? decoded.value.initBoard : decoded.error.message;
   };
-  return { host, workspace, tree, asked, read, initialBoard };
+  return { host, fs, workspace, tree, asked, read, initialBoard };
 }
 
 test("renaming updates the references it can prove, lists the ones it cannot and keeps the friendly name", async () => {
@@ -101,4 +102,49 @@ test("a rename that fails part way puts the project back", async () => {
   ok(!result.ok && result.message.includes("The disk refused."), result.ok ? "" : result.message);
   deepEqual(await read("Boards/village.brd"), exampleBoard(4));
   equal(await initialBoard(), "village.brd");
+});
+
+test("a main file outside its game's folder follows a rename inside it", async () => {
+  const { tree, initialBoard } = setup({ files: {
+    "Main/quest.gam": mainStartingAt("cave.brd", "Game\\Quest\\"),
+    "Game/Quest/Boards/cave.brd": exampleBoard(4),
+  } });
+  deepEqual(await tree.rename("Game/Quest/Boards/cave.brd", "den.brd"), { ok: true });
+  equal(await initialBoard("Main/quest.gam"), "den.brd");
+  equal(await initialBoard(), "village.brd", "the other game's main file is left alone");
+});
+
+test("renaming another file of the same name rewrites nothing", async () => {
+  const { tree, asked, initialBoard } = setup({ files: { "Backup/village.brd": exampleBoard(4) } });
+  deepEqual(await tree.rename("Backup/village.brd", "old.brd"), { ok: true });
+  equal(await initialBoard(), "village.brd");
+  // Only the program's mention, which nothing can tell apart, is put to the creator.
+  deepEqual(asked, ["May mention it: Prg/start.prg"]);
+});
+
+test("a bare name two type folders share is listed, never rewritten", async () => {
+  const { tree, asked, initialBoard } = setup({ files: { "Media/village.brd": exampleBoard(4) } });
+  deepEqual(await tree.rename("Media/village.brd", "old.brd"), { ok: true });
+  equal(await initialBoard(), "village.brd");
+  ok(asked[0]!.includes("May mention it: Main/example.gam"), asked[0]);
+});
+
+test("a tileset moves to its new name, with or without a one-step rename", async () => {
+  for (const atomic of [true, false]) {
+    const { tree, read, initialBoard } = setup({ atomic, files: { "Main/example.gam": mainStartingAt("walls.tst"), "Tiles/walls.tst": exampleTileset(1) } });
+    deepEqual(await tree.rename("Tiles/walls.tst", "stone.tst"), { ok: true });
+    equal(await read("Tiles/walls.tst"), null);
+    deepEqual(await read("Tiles/stone.tst"), exampleTileset(1));
+    equal(await initialBoard(), "stone.tst");
+  }
+});
+
+test("a tileset rename that fails part way leaves one tileset", async () => {
+  const { tree, fs, read } = setup({ atomic: false, files: { "Tiles/walls.tst": exampleTileset(1) } });
+  const remove = fs.deleteProject.bind(fs);
+  fs.deleteProject = async (project, path) => path === "Tiles/walls.tst" ? platformError("io-error", "The disk refused.") : remove(project, path);
+  const result = await tree.rename("Tiles/walls.tst", "stone.tst");
+  ok(!result.ok && result.message.endsWith("Nothing changed."), result.ok ? "renamed" : result.message);
+  equal(await read("Tiles/stone.tst"), null);
+  deepEqual(await read("Tiles/walls.tst"), exampleTileset(1));
 });

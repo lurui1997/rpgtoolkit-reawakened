@@ -6,7 +6,7 @@ import { keepBeforeDelete } from "./history-support.ts";
 import { HISTORY_FOLDER } from "./document-history.ts";
 import { isViewableImagePath } from "./image-view.ts";
 import { isAudioPlayerPath } from "./audio-player.ts";
-import { reviewRename, type RenameReview, type RenameUpdate } from "./rename-references.ts";
+import { mentions, reviewRename, type RenameReview, type RenameUpdate } from "./rename-references.ts";
 import type { DocumentWorkspace, WorkspaceOpenError } from "./workspace.ts";
 
 /**
@@ -197,7 +197,9 @@ export function createProjectTree(options: ProjectTreeOptions): ProjectTree {
       if (moving !== null) return fail("refused", `Close ${moving} first. Nothing was renamed.`);
       // A file that refers to it may stay open, as long as nothing in it is waiting to be saved.
       const rewritten = new Set(review.updates.map((update) => foldPath(update.path)));
-      const unsaved = workspace.documents().filter((document) => rewritten.has(foldPath(document.identity.path)) && document.getSnapshot().dirty).map((document) => document.identity.path);
+      // Unsaved work that uses the old name would be written back with it, whether or not the saved file does yet.
+      const unsaved = workspace.documents().filter((document) => document.getSnapshot().dirty
+        && (rewritten.has(foldPath(document.identity.path)) || mentions(document.serialize(), nameOf(path)))).map((document) => document.identity.path);
       return unsaved.length === 0 ? null : fail("refused", `Save ${unsaved.join(", ")} first. Nothing was renamed.`);
     };
     const held = refuseOpen();
@@ -235,10 +237,13 @@ export function createProjectTree(options: ProjectTreeOptions): ProjectTree {
   const moveWithReferences = async (projectId: string, path: string, target: string, updates: readonly RenameUpdate[]): Promise<string | null> => {
     const read = await fs.readProject(projectId, path);
     if (!read.ok) return `Could not read ${path}: ${read.error.message}`;
+    // A file that refers to itself takes its rewrite to the new name.
+    const own = updates.find((update) => update.path === path);
+    const others = updates.filter((update) => update !== own);
     const group = await workspace.checkpoints.commit([
-      { path: target, bytes: read.value, expectedBefore: null },
-      ...updates.map((update) => ({ path: update.path, bytes: update.after, expectedBefore: update.before, dependsOn: [target] })),
-      { path, bytes: null, expectedBefore: read.value, dependsOn: [target, ...updates.map((update) => update.path)] },
+      { path: target, bytes: own?.after ?? read.value, expectedBefore: null },
+      ...others.map((update) => ({ path: update.path, bytes: update.after, expectedBefore: update.before, dependsOn: [target] })),
+      { path, bytes: null, expectedBefore: read.value, dependsOn: [target, ...others.map((update) => update.path)] },
     ], { consented: true });
     if (!group.ok) return `Could not rename ${path}: ${group.error.message}`;
     const done = (status: string): boolean => status === "written" || status === "already-as-wanted";
@@ -248,7 +253,7 @@ export function createProjectTree(options: ProjectTreeOptions): ProjectTree {
     // Nothing written means nothing to put back.
     if (!group.value.files.some((entry) => entry.writeReceipt)) return `${why} Nothing changed.`;
     const restored = await workspace.checkpoints.restore(group.value.id);
-    const stuck = !restored.ok || restored.value.files.some((entry) => entry.status === "failed" || entry.status === "kept-uncertain");
+    const stuck = !restored.ok || restored.value.files.some((entry) => entry.status === "failed" || entry.status === "kept-uncertain" || entry.status === "kept-changed");
     return `${why} ${stuck ? "Open Project recovery." : "Nothing changed."}`;
   };
 

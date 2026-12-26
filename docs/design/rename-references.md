@@ -26,6 +26,8 @@ A reference is rewritten only when all of these hold:
 2. writing the decoded file back, unchanged, gives the same bytes;
 3. a whole string in it equals the old name, with or without the type folder, with `\` or `/`, ignoring the case of A to Z (tiles: followed by digits).
 
+A name without its type folder counts only for a file inside a type folder, and only when no other type folder holds one spelled the same; otherwise the files using it are listed. The files read are those of the game that owns the renamed file, including a main file under `Main/` that declares that game's folder.
+
 Then the new bytes differ from the old only in that string. A file that fails 1 is listed as **May mention it** when its bytes contain the old file name. A file that passes 1 and 3 but fails 2 is listed as **Cannot rewrite**.
 
 It cannot prove that nothing else uses the old name. A program that builds a name from parts is not found. A string that happens to equal the file name without meaning the file would be rewritten.
@@ -34,7 +36,7 @@ It cannot prove that nothing else uses the old name. A program that builds a nam
 
 1. Renaming a file reads the game's files first. With nothing to change and nothing to list, it renames as before.
 2. Otherwise a dialog shows what will be rewritten and what is listed. **Cancel** changes nothing.
-3. The renamed file must be closed. A referring file may stay open and takes the change, but one with unsaved changes must be saved first.
+3. The renamed file must be closed. A referring file may stay open and takes the change. A document with unsaved changes that uses the old name must be saved first.
 4. When references are rewritten, or the host cannot rename in one step (the browser), the editor writes the new file, then the references, then deletes the old file, as one history group (ADR 0022 D12.10). The old file goes last. If a step fails, the group is restored. The group can also be restored later from Project recovery.
 
 ## Not covered
