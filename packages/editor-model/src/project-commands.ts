@@ -258,6 +258,50 @@ export const FILES_COMMANDS = defineCommands<FilesCommandContext>([
   },
 ]);
 
+/** The Game drawer's actions on its selected file. */
+export interface GameDrawerCommandContext {
+  /** Whether the selected file can be given a name now, or why not. */
+  readonly canEditDetails: true | string;
+  readonly editDetails: () => void;
+}
+
+export const GAME_DRAWER_COMMANDS = defineCommands<GameDrawerCommandContext>([
+  {
+    id: "game.editDetails",
+    label: "Edit Friendly Name…",
+    description: "Gives the file selected in the Game list a friendly name and a short description, shown in place of its file name. The file is not renamed and the game does not change. A scene keeps them itself; programs, media and Toolkit 3 files have them in the project file.",
+    category: "Edit",
+    keys: "Shift+F2",
+    enabled: (game) => game.canEditDetails,
+    run: (game) => game.editDetails(),
+  },
+]);
+
+/** The friendly-name dialog's actions. */
+export interface AssetDetailsCommandContext {
+  readonly busy: boolean;
+  readonly apply: () => void;
+  readonly cancel: () => void;
+}
+
+export const ASSET_DETAILS_COMMANDS = defineCommands<AssetDetailsCommandContext>([
+  {
+    id: "details.apply",
+    label: "Apply Friendly Name",
+    description: "Keeps the friendly name and description typed here; leaving both empty removes them. An open scene takes them as an edit you can undo and must still save. Otherwise they are written to the scene or the project file at once.",
+    category: "Edit",
+    enabled: (details) => !details.busy || "Still applying",
+    run: (details) => details.apply(),
+  },
+  {
+    id: "details.cancel",
+    label: "Cancel Name Edit",
+    description: "Closes the friendly-name dialog without changing anything.",
+    category: "Edit",
+    run: (details) => details.cancel(),
+  },
+]);
+
 /** The Package Game flow's steps (story 11.30). Each download needs the reviewed inventory first. */
 export interface PackageCommandContext {
   readonly busy: boolean;
