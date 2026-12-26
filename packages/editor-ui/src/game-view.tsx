@@ -220,7 +220,11 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
                       data-expanded={isShown ? "true" : undefined}
                       data-dismissed={dismissed === file.path ? "true" : undefined}
                       onPointerEnter={() => setDismissed(null)}
-                      onFocusIn={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDismissed(null); }}
+                      onFocusIn={(event) => {
+                        // The row that holds the keyboard is the one Shift+F2 acts on, however it got there.
+                        setActive(file.path);
+                        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDismissed(null);
+                      }}
                       onKeyDown={(event) => { if (event.key === "Escape" && description !== null) setDismissed(file.path); }}
                     >
                       <button

@@ -552,6 +552,10 @@ test("a friendly name is set, shown beside the file name, described and cleared 
   await rename("", "");
   equal(boardRow().querySelector(".tkr-game-file-name")?.textContent, "village.brd");
   equal(boardRow().getAttribute("aria-describedby"), null);
+
+  const other = [...s.el.querySelectorAll<HTMLButtonElement>(".tkr-game-file[data-path]")].find((row) => row !== boardRow())!;
+  await act(() => { other.focus(); other.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+  equal(other.tabIndex, 0, "the row that holds the keyboard is the current one, which Shift+F2 acts on");
 });
 
 test("tabs show unsaved work, move with the arrow keys, and a refused close says why and keeps the document", async () => {

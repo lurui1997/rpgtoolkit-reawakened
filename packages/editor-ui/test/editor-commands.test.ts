@@ -45,6 +45,19 @@ test("editor commands execute the focused view and disappear on tab switch/close
   dispose(); equal(registry.getCommands().length, 0);
 });
 
+test("connecting again keeps the focused area outside an editor tab (#3186)", async () => {
+  const { scope, slot, registry } = setup();
+  slot.append(surface("Board"));
+  const drawer = document.createElement("section");
+  drawer.setAttribute("data-tkr-editor", "Drawer");
+  drawer.innerHTML = '<button aria-label="Rename">icon</button>';
+  scope.append(drawer);
+  drawer.querySelector("button")!.focus();
+  dispose = connectEditorCommands(scope, registry);
+  equal(registry.filter("Drawer: Rename").length, 1, "what already holds the keyboard is followed");
+  equal(registry.filter("Board: Draw").length, 0);
+});
+
 test("focused visual actions can register an explicit command identity", async () => {
   const { scope, slot, registry } = setup();
   const program = surface("Program");
