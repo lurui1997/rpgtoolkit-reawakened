@@ -2572,7 +2572,10 @@ fieldset.tkr-web-project-controls {
 }
 
 /* Friendly names (#3186): the row keeps its file name under a friendly one, and long text wraps. */
-.tkr-game-group > ul > li.tkr-game-row {
+.tkr-game-group li.tkr-game-row {
+  display: flex;
+  margin: 0;
+  padding: 0;
   flex-wrap: wrap;
   align-items: center;
   position: relative;
@@ -2609,7 +2612,8 @@ fieldset.tkr-web-project-controls {
   display: none;
 }
 
-.tkr-game-row > .tkr-game-row-action {
+.tkr-game-row > .tkr-game-row-action,
+.tkr-game-subgroup-head > .tkr-game-row-action {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -2623,7 +2627,8 @@ fieldset.tkr-web-project-controls {
   border-radius: var(--tkr-radius-sm);
 }
 
-.tkr-game-row > .tkr-game-row-action svg {
+.tkr-game-row > .tkr-game-row-action svg,
+.tkr-game-subgroup-head > .tkr-game-row-action svg {
   inline-size: 0.875rem;
   block-size: 0.875rem;
 }
@@ -2649,6 +2654,43 @@ fieldset.tkr-web-project-controls {
 }
 
 .tkr-game-row[data-dismissed="true"]:not([data-expanded="true"]) > .tkr-game-description {
+  display: none;
+}
+
+.tkr-game > .tkr-game-undo {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-inline: 0.5rem;
+}
+
+/* The creator's own groups (#3185): one level, inside their category. */
+.tkr-game-group > ul > li.tkr-game-subgroup {
+  flex-direction: column;
+}
+
+.tkr-game-subgroup-head {
+  display: flex;
+  align-items: center;
+}
+
+.tkr-game-subgroup-head > .tkr-game-subgroup-toggle {
+  flex: 1 1 0%;
+  inline-size: auto;
+  min-inline-size: 0;
+  padding-inline-start: 1.25rem;
+  font-weight: 500;
+}
+
+.tkr-game-subgroup > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tkr-game-subgroup > ul[hidden] {
   display: none;
 }
 

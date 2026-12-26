@@ -6,15 +6,15 @@
  * legacy or program entry.
  */
 
-import { BinaryReader, foldPath, readCharacter, readEnemy, readItem, utf8Decode } from "@tk-reawakened/core";
-import { classifyExtension, extensionOf, foldId, normalizePresentation, readScene, scenePresentation, setResourcePresentation, type Presentation } from "@tk-reawakened/native-data";
+import { BinaryReader, foldPath, readCharacter, readEnemy, readItem, utf8Decode, type AssetKind } from "@tk-reawakened/core";
+import { addProjectGroup, classifyExtension, extensionOf, foldId, normalizePresentation, readScene, removeProjectGroup, renameProjectGroup, scenePresentation, setProjectMembership, setResourcePresentation, type Presentation, type ProjectEditResult, type ProjectGroup } from "@tk-reawakened/native-data";
 import type { DocumentService, FileSystemService } from "@tk-reawakened/platform-services";
 import { asTerrainSceneDocument } from "./kinds.ts";
 import { loadProjectMetadata, unresolvedProjectEntries, updateProjectMetadata } from "./project-metadata.ts";
 import type { ProjectLayout } from "./reserved-folders.ts";
 import type { DocumentWorkspace } from "./workspace.ts";
 
-export type { Presentation };
+export type { Presentation, ProjectGroup };
 
 export type AssetLabel = {
   readonly presentation: Presentation | null;
@@ -27,7 +27,25 @@ export type AssetLabels = {
   readonly byPath: ReadonlyMap<string, AssetLabel>;
   /** `title` is short enough to show; `detail` is for a disclosure. */
   readonly problems: readonly { readonly title: string; readonly detail: string }[];
+  /** The creator's drawer groups, in the project document's order (native-presentation.md#groups). */
+  readonly groups: readonly ProjectGroup[];
+  /** The group each listed file is in, by workspace path folded as `foldPath` does. */
+  readonly home: ReadonlyMap<string, string>;
 };
+
+/** A change to the drawer's groups. None moves, renames or rewrites a file. */
+export type AssetGroupChange =
+  /** A new group in a category, holding `path` when one is given. */
+  | { readonly type: "create"; readonly category: AssetKind; readonly name: string; readonly path: string | null }
+  | { readonly type: "rename"; readonly id: string; readonly name: string }
+  /** The group goes and its members are ungrouped. */
+  | { readonly type: "remove"; readonly id: string }
+  | { readonly type: "assign"; readonly path: string; readonly group: string | null };
+
+export type AssetGroupSave =
+  /** `undo` puts a removed group back, unless the project document has changed since. */
+  | { readonly ok: true; readonly undo: (() => Promise<string | null>) | null }
+  | { readonly ok: false; readonly message: string };
 
 export type AssetPresentationSave =
   /** `note` says what the creator still has to do, when anything. */
@@ -40,6 +58,7 @@ export interface AssetPresentations {
   /** Whether the file at `path` can be given a name here, or why not. */
   editable(layout: ProjectLayout, path: string): true | string;
   save(layout: ProjectLayout, path: string, next: Presentation | null): Promise<AssetPresentationSave>;
+  organize(layout: ProjectLayout, change: AssetGroupChange): Promise<AssetGroupSave>;
   /** Call `listener` when a name is saved, or an open scene `load` has read changes it, as on Undo. */
   subscribe(listener: () => void): () => void;
 }
@@ -159,7 +178,52 @@ export function createAssetPresentations({ projectId, fs, workspace, show, docum
         const unresolved = unresolvedProjectEntries(metadata.project, listed);
         if (unresolved.length > 0) problems.push({ title: "Missing named files", detail: unresolved.join(", ") });
       }
-      return { byPath, problems };
+      const home = new Map<string, string>();
+      if (metadata.status === "ready") {
+        const members = new Map(metadata.project.membership.map((entry) => [foldPath(entry.asset), entry.group]));
+        for (const path of paths) {
+          const relative = inProject(layout, path);
+          const group = relative === null ? undefined : members.get(foldPath(relative));
+          if (group !== undefined) home.set(foldPath(path), group);
+        }
+      }
+      return { byPath, problems, groups: metadata.status === "ready" ? metadata.project.groups : [], home };
+    },
+
+    async organize(layout, change) {
+      const relative = "path" in change && change.path !== null ? inProject(layout, change.path) : null;
+      if ("path" in change && change.path !== null && relative === null) return { ok: false, message: "Outside project folder" };
+      let before = "";
+      let after = "";
+      const result = await updateProjectMetadata(fs, projectId, layout, (text) => {
+        before = text;
+        let edit: ProjectEditResult;
+        if (change.type === "rename") edit = renameProjectGroup(text, change.id, change.name);
+        else if (change.type === "remove") edit = removeProjectGroup(text, change.id);
+        else if (change.type === "assign") edit = setProjectMembership(text, relative!, change.group);
+        else {
+          const added = addProjectGroup(text, change.category, change.name);
+          edit = added.ok && relative !== null ? setProjectMembership(added.text, relative, added.id!) : added;
+        }
+        if (edit.ok) after = edit.text;
+        return edit;
+      });
+      if (!result.ok) return { ok: false, message: result.message };
+      changed();
+      if (change.type !== "remove") return { ok: true, undo: null };
+      const removed = before;
+      const left = after;
+      return {
+        ok: true,
+        async undo() {
+          const restored = await updateProjectMetadata(fs, projectId, layout, (text) => text === left
+            ? { ok: true, text: removed }
+            : { ok: false, problems: [{ kind: "edit", path: "organization", message: "The project changed since the group was removed.", line: null }] });
+          if (!restored.ok) return restored.message;
+          changed();
+          return null;
+        },
+      };
     },
 
     async save(layout, path, next) {

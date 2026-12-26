@@ -275,6 +275,16 @@ export interface GameDrawerCommandContext {
   /** Whether the selected file can be given a name now, or why not. */
   readonly canEditDetails: true | string;
   readonly editDetails: () => void;
+  /** Whether the selected file can be put in a group, a group be made here, or the selected group changed. */
+  readonly canMoveToGroup: true | string;
+  readonly canAddGroup: true | string;
+  readonly canChangeGroup: true | string;
+  readonly canUndoRemoveGroup: true | string;
+  readonly moveToGroup: () => void;
+  readonly addGroup: () => void;
+  readonly renameGroup: () => void;
+  readonly removeGroup: () => void;
+  readonly undoRemoveGroup: () => void;
 }
 
 export const GAME_DRAWER_COMMANDS = defineCommands<GameDrawerCommandContext>([
@@ -286,6 +296,71 @@ export const GAME_DRAWER_COMMANDS = defineCommands<GameDrawerCommandContext>([
     keys: "Shift+F2",
     enabled: (game) => game.canEditDetails,
     run: (game) => game.editDetails(),
+  },
+  {
+    id: "game.moveToGroup",
+    label: "Move to Group…",
+    description: "Puts the file selected in the Game list into a group of its category, a new one if you name it, or back among the ungrouped files. Only the list changes: the file does not move.",
+    category: "Edit",
+    enabled: (game) => game.canMoveToGroup,
+    run: (game) => game.moveToGroup(),
+  },
+  {
+    id: "game.newGroup",
+    label: "New Group…",
+    description: "Adds an empty group to the selected category of the Game list. Groups only arrange the list; no file or folder is made.",
+    category: "Edit",
+    enabled: (game) => game.canAddGroup,
+    run: (game) => game.addGroup(),
+  },
+  {
+    id: "game.renameGroup",
+    label: "Rename Group…",
+    description: "Renames the selected group of the Game list, or the group of the selected file.",
+    category: "Edit",
+    enabled: (game) => game.canChangeGroup,
+    run: (game) => game.renameGroup(),
+  },
+  {
+    id: "game.removeGroup",
+    label: "Remove Group",
+    description: "Removes the selected group of the Game list, or the group of the selected file. Its files return to the category, ungrouped; none is deleted. Undo Group Removal brings it back.",
+    category: "Edit",
+    enabled: (game) => game.canChangeGroup,
+    run: (game) => game.removeGroup(),
+  },
+  {
+    id: "game.undoRemoveGroup",
+    label: "Undo Group Removal",
+    description: "Brings back the group just removed, with its files, unless the project file has changed since.",
+    category: "Edit",
+    enabled: (game) => game.canUndoRemoveGroup,
+    run: (game) => game.undoRemoveGroup(),
+  },
+]);
+
+/** The group dialog's actions. */
+export interface GroupDialogCommandContext {
+  readonly busy: boolean;
+  readonly apply: () => void;
+  readonly cancel: () => void;
+}
+
+export const GROUP_DIALOG_COMMANDS = defineCommands<GroupDialogCommandContext>([
+  {
+    id: "group.apply",
+    label: "Apply Group",
+    description: "Makes the change to the Game list's groups chosen here.",
+    category: "Edit",
+    enabled: (group) => !group.busy || "Still applying",
+    run: (group) => group.apply(),
+  },
+  {
+    id: "group.cancel",
+    label: "Cancel Group Change",
+    description: "Closes the group dialog without changing anything.",
+    category: "Edit",
+    run: (group) => group.cancel(),
   },
 ]);
 

@@ -74,3 +74,37 @@ test("a kind with no place for a name is refused, and a damaged project file is 
   equal(await text("Game/Quest/project.tkrproj"), "contract: project\nversion: 9.0.0\n");
   equal((await names.load(layout, [PROGRAM])).problems.length, 1);
 });
+
+test("groups arrange the drawer and never touch a file; a removed group can be brought back", async () => {
+  const { names, text } = await host({ [PROGRAM]: "END\n" });
+  const load = async () => {
+    const labels = await names.load(layout, [PROGRAM]);
+    return { groups: labels.groups.map((group) => group.name), home: labels.home.get("game/quest/prg/a.prg") };
+  };
+  ok((await names.organize(layout, { type: "create", category: "programs", name: "Dialogue", path: PROGRAM })).ok);
+  const made = await load();
+  deepEqual(made.groups, ["Dialogue"]);
+  ok(made.home !== undefined);
+  const id = made.home;
+  ok((await names.organize(layout, { type: "rename", id, name: "Talk" })).ok);
+  deepEqual(await load(), { groups: ["Talk"], home: id });
+  const before = await text("Game/Quest/project.tkrproj");
+
+  const removed = await names.organize(layout, { type: "remove", id });
+  ok(removed.ok && removed.undo !== null);
+  deepEqual(await load(), { groups: [], home: undefined });
+  equal(await removed.undo!(), null);
+  equal(await text("Game/Quest/project.tkrproj"), before);
+  equal(await text(PROGRAM), "END\n");
+});
+
+test("a removal cannot be undone over a later change to the project file", async () => {
+  const { names } = await host({ [PROGRAM]: "END\n" });
+  ok((await names.organize(layout, { type: "create", category: "programs", name: "Dialogue", path: PROGRAM })).ok);
+  const id = (await names.load(layout, [PROGRAM])).groups[0]!.id;
+  const removed = await names.organize(layout, { type: "remove", id });
+  ok(removed.ok && removed.undo !== null);
+  ok((await names.save(layout, PROGRAM, { friendlyName: "Intro" })).ok);
+  equal(await removed.undo!(), "The project changed since the group was removed.");
+  equal((await names.load(layout, [PROGRAM])).byPath.size, 1);
+});

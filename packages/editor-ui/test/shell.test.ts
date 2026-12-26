@@ -589,6 +589,50 @@ test("the Files list offers a friendly name beside Rename, and Shift+F2 does not
   equal(s.el.querySelector('.tkr-game-file[data-path="Boards/village.brd"] .tkr-game-file-name')?.textContent, "Village square");
 });
 
+test("the Game list's groups are made, filled, renamed, removed and brought back from the keyboard (#3185)", async () => {
+  const s = await setup(["folderWrite"], FILES, { names: true });
+  await act(() => { s.layout.show("game"); });
+  await settle();
+  const boardRow = (): HTMLButtonElement => s.el.querySelector<HTMLButtonElement>('.tkr-game-file[data-path="Boards/village.brd"]')!;
+  const toggle = (): HTMLButtonElement | null => s.el.querySelector<HTMLButtonElement>(".tkr-game-subgroup-toggle");
+  const fill = async (value: string): Promise<void> => {
+    const input = s.el.querySelector<HTMLInputElement>("dialog.tkr-asset-details input")!;
+    await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(s.el.querySelector('dialog [data-command="group.apply"]')!);
+  };
+  const run = async (command: string): Promise<void> => {
+    await click(s.el.querySelector(`.tkr-game [data-command="${command}"]`)!);
+  };
+  const before = await s.host.fs.read("Boards/village.brd");
+  ok(before.ok);
+
+  await act(() => { boardRow().focus(); boardRow().dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+  await run("game.moveToGroup");
+  await fill("Towns");
+  ok(s.el.querySelector("dialog.tkr-asset-details") === null, s.el.textContent ?? "");
+  equal(toggle()?.querySelector(".tkr-game-group-label")?.textContent, "Towns");
+  ok(boardRow().closest(".tkr-game-subgroup") !== null, "the board shows inside its group");
+  ok(document.activeElement === boardRow(), "and keeps the keyboard where it now is");
+
+  await click(toggle()!);
+  equal(toggle()!.getAttribute("aria-expanded"), "false");
+  await act(() => { toggle()!.focus(); toggle()!.dispatchEvent(new FocusEvent("focus")); });
+  await run("game.renameGroup");
+  await fill("Villages");
+  equal(toggle()?.querySelector(".tkr-game-group-label")?.textContent, "Villages");
+
+  await run("game.removeGroup");
+  equal(toggle(), null);
+  ok(boardRow().closest(".tkr-game-subgroup") === null, "its file is ungrouped, not deleted");
+  await run("game.undoRemoveGroup");
+  equal(toggle()?.querySelector(".tkr-game-group-label")?.textContent, "Villages");
+  ok(boardRow().closest(".tkr-game-subgroup") !== null);
+
+  const after = await s.host.fs.read("Boards/village.brd");
+  ok(after.ok);
+  deepEqual(after.value, before.value);
+});
+
 test("tabs show unsaved work, move with the arrow keys, and a refused close says why and keeps the document", async () => {
   const s = await setup();
   await click(row(s.el, "Boards"));
