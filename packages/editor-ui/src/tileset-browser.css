@@ -2604,6 +2604,11 @@ fieldset.tkr-web-project-controls {
   color: inherit;
 }
 
+/* With the file name shown underneath, its extension says the kind, and the friendly name gets the width. */
+.tkr-game-file:has(.tkr-named-file) > .tkr-nav-kind {
+  display: none;
+}
+
 .tkr-game-row > .tkr-game-row-action {
   flex: 0 0 auto;
   display: inline-flex;
@@ -2623,7 +2628,7 @@ fieldset.tkr-web-project-controls {
   block-size: 0.875rem;
 }
 
-/* Hover floats the description so rows do not move under the pointer; focus and the disclosure give it room. */
+/* The description opens inside its row, on hover, focus or the disclosure: a floating one is clipped by the scrolling list. */
 .tkr-game-description {
   display: none;
   flex-basis: 100%;
@@ -2637,18 +2642,10 @@ fieldset.tkr-web-project-controls {
   border-radius: var(--tkr-radius-sm);
 }
 
-.tkr-game-row:hover > .tkr-game-description {
-  display: block;
-  position: absolute;
-  inset-block-start: 100%;
-  inset-inline: 0;
-  z-index: 30;
-}
-
+.tkr-game-row:hover > .tkr-game-description,
 .tkr-game-row:focus-within > .tkr-game-description,
 .tkr-game-row[data-expanded="true"] > .tkr-game-description {
   display: block;
-  position: static;
 }
 
 .tkr-game-row[data-dismissed="true"]:not([data-expanded="true"]) > .tkr-game-description {

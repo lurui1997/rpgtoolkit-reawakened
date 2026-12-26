@@ -55,7 +55,7 @@ export interface AssetPresentationsOptions {
 const EDIT_LABEL = "Edit name and description";
 
 const isScene = (path: string): boolean => foldId(path).endsWith(".tkrscn");
-const gameReaders = { chr: readCharacter, itm: readItem, ene: readEnemy } as const;
+const gameReaders = { chr: readCharacter, tem: readCharacter, itm: readItem, ene: readEnemy } as const;
 
 /** `path` relative to the game's project folder, or `null` when it is outside it. */
 function inProject(layout: ProjectLayout, path: string): string | null {
