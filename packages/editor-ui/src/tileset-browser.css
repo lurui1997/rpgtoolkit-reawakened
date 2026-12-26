@@ -2478,6 +2478,7 @@ fieldset.tkr-web-project-controls {
 }
 
 .tkr-game-group > h3 {
+  position: relative;
   margin: 0;
 }
 
@@ -2669,6 +2670,7 @@ fieldset.tkr-web-project-controls {
 }
 
 .tkr-game-subgroup-head {
+  position: relative;
   display: flex;
   align-items: center;
 }

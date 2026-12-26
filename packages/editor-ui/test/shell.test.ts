@@ -626,6 +626,7 @@ test("the Game list's groups are made, filled, renamed, removed and brought back
   ok(boardRow().closest(".tkr-game-subgroup") === null, "its file is ungrouped, not deleted");
   await run("game.undoRemoveGroup");
   equal(toggle()?.querySelector(".tkr-game-group-label")?.textContent, "Villages");
+  ok(document.activeElement === toggle(), "the group that came back has the keyboard");
   ok(boardRow().closest(".tkr-game-subgroup") !== null);
 
   const after = await s.host.fs.read("Boards/village.brd");

@@ -61,8 +61,10 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
   const [asking, setAsking] = useState<{ readonly request: GroupDialogRequest; readonly change: (answer: GroupDialogAnswer) => AssetGroupChange; readonly back: string } | null>(null);
   const [undoRemoval, setUndoRemoval] = useState<(() => Promise<string | null>) | null>(null);
   const back = useRef<string | null>(null);
+  const [removed, setRemoved] = useState<ProjectGroup | null>(null);
 
   useEffect(() => names?.subscribe(() => setReloads((count) => count + 1)), [names]);
+  useEffect(() => setHeading(null), [layout.projectFolder]);
 
   useEffect(() => {
     if (names === undefined || groups === null) return undefined;
@@ -100,7 +102,7 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
   useEffect(() => {
     if (groups === null || answered.current === collapseRequests) return; // nothing to fold until the first listing arrives
     answered.current = collapseRequests;
-    setCollapsed(new Set(groups.map((group) => group.kind)));
+    setCollapsed((previous) => new Set([...previous, ...groups.map((group) => group.kind)]));
   }, [collapseRequests, groups, answered]);
 
   // A file that is folded away cannot keep the keyboard; its group can.
@@ -217,14 +219,23 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
     void organize({ type: "remove", id: group }).then((failed) => {
       if (failed !== null) return setNote(failed);
       setHeading(null);
+      unfold(groupKey(group)); // a later group may take the same id
       setNote(`Removed group ${name}. Its files are ungrouped.`);
+      setRemoved({ id: group, name, category });
       back.current = `kind:${category}`;
     });
   };
   const undoRemoveGroup = (): void => {
-    if (undoRemoval === null) return;
-    setUndoRemoval(null);
-    void undoRemoval().then((failed) => setNote(failed));
+    if (undoRemoval === null || removed === null) return;
+    const { id: group, name, category } = removed;
+    void undoRemoval().then((failed) => {
+      if (failed !== null) return setNote(failed);
+      // The button goes with the undo, so say what happened and give the keyboard to what came back.
+      unfold(category);
+      back.current = `group:${group}`;
+      setUndoRemoval(null);
+      setNote(`Brought back group ${name}.`);
+    });
   };
   useLayoutEffect(() => {
     if (asking !== null || back.current === null) return;
