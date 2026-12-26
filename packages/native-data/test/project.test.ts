@@ -1,5 +1,5 @@
 // The project document (docs/spec/formats/native-project.md).
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal, match, ok } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { addProjectGroup, newProjectText, readProject, removeProjectGroup, renameProjectGroup, setProjectMembership, setProjectPresentation, setResourcePresentation, type ProjectEditResult } from "../src/index.ts";
@@ -132,4 +132,12 @@ test("a change that would take a comment, a folded value or a shared list with i
   equal(renameProjectGroup(folded, "g", "New").ok, false);
   const anchored = `${STAMP}resourcePresentation: &all\n  - asset: Prg/a.prg\n    presentation: {friendlyName: A}\nmetadata: {copy: *all}\n`;
   equal(setResourcePresentation(anchored, "Prg/b.prg", { friendlyName: "B" }).ok, false);
+});
+
+test("an asset the document may not name is refused with the reason", () => {
+  for (const [asset, reason] of [["../a.prg", /project-relative path/], ["Boards/town.tkrscn", /native document/]] as const) {
+    const result = setResourcePresentation(STAMP, asset, { friendlyName: "A" });
+    ok(!result.ok);
+    match(result.problems[0]!.message, reason);
+  }
 });

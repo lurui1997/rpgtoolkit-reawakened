@@ -380,9 +380,11 @@ function edit(text: string, run: (project: ProjectDocument) => Planned): Project
   if (!result.ok) return result;
   if (result.text === text) return { ok: true, text };
   const after = readProject(result.text);
+  // The reader's own reason: an asset path the contract excludes, or a splice this shape cannot take.
+  if (!after.ok) return { ok: false, problems: after.problems.map((found) => ({ ...found, message: `the edit would leave a document the reader refuses: ${found.message}` })) };
   const wanted = rawOf(text);
   result.expect?.(wanted);
-  return after.ok && meaning(rawOf(result.text)) === meaning(wanted)
+  return meaning(rawOf(result.text)) === meaning(wanted)
     ? { ok: true, text: result.text }
     : refused("(document)", "this cannot be changed in place without altering something else in the file; edit the file as text");
 }
