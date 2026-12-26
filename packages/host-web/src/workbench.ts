@@ -1724,7 +1724,7 @@ export function createWorkbench(project: WebProject, element: HTMLElement, optio
     ...(services.nativeMenu === undefined ? {} : { nativeMenu: services.nativeMenu }),
     projectName: project.project.name,
     workspace: shellWorkspace,
-    presentations: createAssetPresentations({ projectId: project.project.id, fs: services.fs, workspace, document: services.document }),
+    presentations: createAssetPresentations({ projectId: project.project.id, fs: services.fs, workspace, show: openPath, document: services.document }),
     outputLog,
     launcher,
     extraCommands: [...splitCommands, ...auditionCommands, ...battleBackgroundCommands, ...scriptCommands, ...boardUpgradeCommands],

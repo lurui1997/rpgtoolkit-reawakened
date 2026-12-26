@@ -11,7 +11,7 @@ const PROGRAM = "Game/Quest/Prg/a.prg";
 async function host(files: Record<string, string>) {
   const services = createMemoryPlatformServices({ files: Object.fromEntries(Object.entries(files).map(([path, value]) => [path, utf8Encode(value)])) });
   const workspace = createDocumentWorkspace({ projectId: "memory-project", services });
-  const names = createAssetPresentations({ projectId: "memory-project", fs: services.fs, workspace, document: workspace.document });
+  const names = createAssetPresentations({ projectId: "memory-project", fs: services.fs, workspace, show: async (path) => { ok((await workspace.open(path)).ok); }, document: workspace.document });
   const text = async (path: string): Promise<string> => {
     const read = await services.fs.read(path);
     ok(read.ok);
@@ -33,14 +33,16 @@ test("a program's name goes to the project file, and the program is untouched", 
   deepEqual(labels.problems, []);
 });
 
-test("a closed scene keeps its own name in its source; no board is built and no project file appears", async () => {
+test("naming a closed scene opens it and edits it; nothing is written or built until it is saved", async () => {
   const board = "Game/Quest/Boards/town.brd";
   const { names, workspace, text, services } = await host({ [SCENE]: scene, [board]: "a board the scene does not own" });
-  deepEqual(await names.save(layout, SCENE, { friendlyName: "Town" }), { ok: true, note: null });
+  deepEqual(await names.save(layout, SCENE, null), { ok: true, note: null });
+  equal(workspace.documents().length, 0, "an unchanged name opens nothing");
+  deepEqual(await names.save(layout, SCENE, { friendlyName: "Town" }), { ok: true, note: "Save the scene" });
+  equal(await text(SCENE), scene);
   equal(await text(board), "a board the scene does not own");
-  ok((await text(SCENE)).includes("presentation: {friendlyName: Town}"));
   equal((await services.fs.stat("Game/Quest/project.tkrproj")).ok, false);
-  equal(workspace.documents().length, 0, "the document opened for the edit is closed");
+  equal(workspace.documents().length, 1);
   equal((await names.load(layout, [SCENE])).byPath.get("game/quest/boards/town.tkrscn")?.presentation?.friendlyName, "Town");
 });
 

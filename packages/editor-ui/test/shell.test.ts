@@ -197,7 +197,10 @@ async function setup(
           if (result.ok && result.via === "document") tabs.open(result.document);
         });
       },
-      ...(overrides.names === true ? { presentations: createAssetPresentations({ projectId: "memory-project", fs: host.fs, workspace, document: workspace.document }) } : {}),
+      ...(overrides.names === true ? { presentations: createAssetPresentations({ projectId: "memory-project", fs: host.fs, workspace, show: async (path) => {
+        const result = await tree.open(path);
+        if (result.ok && result.via === "document") tabs.open(result.document);
+      }, document: workspace.document }) } : {}),
       onPackage: packageAction,
       onDownload: async (artifact) => {
         downloadCalls.push(artifact.fileName);
