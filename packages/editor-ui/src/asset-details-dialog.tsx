@@ -49,10 +49,12 @@ export function AssetDetailsDialog({ fileName, fallback, initial, onSave, onClos
       setProblem(String(error));
     });
   };
-  const commands = useEditorCommands<AssetDetailsCommandContext>(ASSET_DETAILS_COMMANDS, { busy, apply, cancel: onClose });
+  // A write under way is left to finish, so its late result cannot close a dialog opened after it.
+  const cancel = (): void => { if (!busy) onClose(); };
+  const commands = useEditorCommands<AssetDetailsCommandContext>(ASSET_DETAILS_COMMANDS, { busy, apply, cancel });
 
   return (
-    <dialog ref={dialogRef} class="tkr-help-document tkr-asset-details" aria-labelledby={`${id}-title`} onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <dialog ref={dialogRef} class="tkr-help-document tkr-asset-details" aria-labelledby={`${id}-title`} onCancel={(event) => { event.preventDefault(); cancel(); }}>
       <CommandScope commands={commands} as="div" class="tkr-asset-details-body">
         <h2 id={`${id}-title`}>Friendly name</h2>
         <p class="tkr-asset-details-file">{fileName}</p>
@@ -64,7 +66,7 @@ export function AssetDetailsDialog({ fileName, fallback, initial, onSave, onClos
           value={friendlyName}
           placeholder={fallback}
           onInput={(event) => setFriendlyName(event.currentTarget.value)}
-          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); apply(); } }}
+          onKeyDown={(event) => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); apply(); } }}
         />
         <label for={`${id}-description`}>Description</label>
         <textarea id={`${id}-description`} rows={4} value={description} onInput={(event) => setDescription(event.currentTarget.value)} />

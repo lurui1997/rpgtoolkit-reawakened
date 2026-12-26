@@ -33,13 +33,24 @@ test("a program's name goes to the project file, and the program is untouched", 
   deepEqual(labels.problems, []);
 });
 
-test("a scene keeps its own name, saved when it was not open, and no project file appears", async () => {
-  const { names, workspace, text, services } = await host({ [SCENE]: scene });
+test("a closed scene keeps its own name in its source; no board is built and no project file appears", async () => {
+  const board = "Game/Quest/Boards/town.brd";
+  const { names, workspace, text, services } = await host({ [SCENE]: scene, [board]: "a board the scene does not own" });
   deepEqual(await names.save(layout, SCENE, { friendlyName: "Town" }), { ok: true, note: null });
+  equal(await text(board), "a board the scene does not own");
   ok((await text(SCENE)).includes("presentation: {friendlyName: Town}"));
   equal((await services.fs.stat("Game/Quest/project.tkrproj")).ok, false);
   equal(workspace.documents().length, 0, "the document opened for the edit is closed");
   equal((await names.load(layout, [SCENE])).byPath.get("game/quest/boards/town.tkrscn")?.presentation?.friendlyName, "Town");
+});
+
+test("a scene that is not text hides only its own name", async () => {
+  const { names, services } = await host({ [PROGRAM]: "END\n" });
+  ok((await services.fs.write(SCENE, new Uint8Array([0xff, 0xfe, 0x00]))).ok);
+  await names.save(layout, PROGRAM, { friendlyName: "Intro" });
+  const labels = await names.load(layout, [SCENE, PROGRAM]);
+  equal(labels.byPath.size, 1);
+  equal((await names.save(layout, SCENE, { friendlyName: "Town" })).ok, false);
 });
 
 test("an open scene takes the name as an unsaved, undoable edit", async () => {

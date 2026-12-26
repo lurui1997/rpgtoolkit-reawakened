@@ -556,6 +556,16 @@ test("a friendly name is set, shown beside the file name, described and cleared 
   const other = [...s.el.querySelectorAll<HTMLButtonElement>(".tkr-game-file[data-path]")].find((row) => row !== boardRow())!;
   await act(() => { other.focus(); other.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
   equal(other.tabIndex, 0, "the row that holds the keyboard is the current one, which Shift+F2 acts on");
+
+  // The palette offers it, and the list is no focus scope: an open editor keeps its own commands.
+  equal(s.el.querySelector(".tkr-game[data-tkr-command-scope]"), null);
+  await act(() => { boardRow().focus(); });
+  await key(boardRow(), "P", { ctrlKey: true, shiftKey: true });
+  const search = s.el.ownerDocument.querySelector<HTMLInputElement>(".tkr-command-palette-overlay input")!;
+  await act(() => { search.value = "Edit Friendly Name"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  await key(search, "Enter");
+  await settle();
+  ok(s.el.querySelector("dialog.tkr-asset-details") !== null, "running it from the palette opens the dialog");
 });
 
 test("tabs show unsaved work, move with the arrow keys, and a refused close says why and keeps the document", async () => {

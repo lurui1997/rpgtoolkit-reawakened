@@ -6,11 +6,12 @@
  * legacy or program entry.
  */
 
-import { BinaryReader, foldPath, readCharacter, readEnemy, readItem, utf8Decode } from "@tk-reawakened/core";
-import { classifyExtension, extensionOf, foldId, normalizePresentation, readScene, scenePresentation, setResourcePresentation, type Presentation } from "@tk-reawakened/native-data";
+import { BinaryReader, foldPath, readCharacter, readEnemy, readItem, utf8Decode, utf8Encode } from "@tk-reawakened/core";
+import { classifyExtension, extensionOf, foldId, normalizePresentation, readScene, scenePresentation, setResourcePresentation, setScenePresentation, type Presentation } from "@tk-reawakened/native-data";
 import type { DocumentService, FileSystemService } from "@tk-reawakened/platform-services";
 import { asTerrainSceneDocument } from "./kinds.ts";
 import { loadProjectMetadata, unresolvedProjectEntries, updateProjectMetadata } from "./project-metadata.ts";
+import { withProjectPathWriteLock } from "./project-path-write-lock.ts";
 import type { ProjectLayout } from "./reserved-folders.ts";
 import type { DocumentWorkspace } from "./workspace.ts";
 
@@ -47,14 +48,23 @@ export interface AssetPresentations {
 export interface AssetPresentationsOptions {
   readonly projectId: string;
   readonly fs: Pick<FileSystemService, "listProject" | "readProject" | "writeProject">;
-  readonly workspace: Pick<DocumentWorkspace, "documents" | "open" | "close">;
+  readonly workspace: Pick<DocumentWorkspace, "documents">;
   /** Told of an edit to an open document, so the workbench's Undo reaches it. */
   readonly document: Pick<DocumentService, "edited">;
 }
 
 const EDIT_LABEL = "Edit name and description";
+const cannotChange = (path: string): string => `${path} could not be changed in place. Open it as text to see why.`;
 
 const isScene = (path: string): boolean => foldId(path).endsWith(".tkrscn");
+function decoded(bytes: Uint8Array): string | null {
+  try {
+    return utf8Decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 const gameReaders = { chr: readCharacter, tem: readCharacter, itm: readItem, ene: readEnemy } as const;
 
 /** `path` relative to the game's project folder, or `null` when it is outside it. */
@@ -91,8 +101,10 @@ export function createAssetPresentations({ projectId, fs, workspace, document }:
     } else {
       const bytes = await fs.readProject(projectId, path);
       if (!bytes.ok) return null;
-      const read = readScene(utf8Decode(bytes.value));
-      if (read.ok) presentation = scenePresentation(read.scene);
+      const text = decoded(bytes.value);
+      const read = text === null ? null : readScene(text);
+      // A scene that cannot be read has no name here; opening it says what is wrong.
+      if (read?.ok === true) presentation = scenePresentation(read.scene);
     }
     return presentation === null ? null : { presentation, gameName: null };
   };
@@ -108,8 +120,8 @@ export function createAssetPresentations({ projectId, fs, workspace, document }:
 
   const editable = (layout: ProjectLayout, path: string): true | string => {
     if (isScene(path)) return true;
-    if (classifyExtension(extensionOf(path)) === "native-registered") return "This kind of native document cannot hold a name yet";
-    return inProject(layout, path) === null ? "This file is outside the game's project folder" : true;
+    if (classifyExtension(extensionOf(path)) === "native-registered") return "No names yet";
+    return inProject(layout, path) === null ? "Outside project folder" : true;
   };
 
   return {
@@ -156,35 +168,28 @@ export function createAssetPresentations({ projectId, fs, workspace, document }:
         return result.ok ? { ok: true, note: null } : { ok: false, message: result.message };
       }
 
-      const before = openScene(path);
-      const opened = before === undefined ? await workspace.open(path) : { ok: true as const, document: before };
-      if (!opened.ok) return { ok: false, message: "message" in opened.error ? opened.error.message : opened.error.error.message };
-      if (opened.document.kind !== "terrain-scene") return { ok: false, message: `${path} is not a scene.` };
-      const scene = asTerrainSceneDocument(opened.document);
-      // A document opened only for this edit is closed again, unless a view took it meanwhile.
-      const release = async (): Promise<void> => { if (before === undefined) await workspace.close(opened.document); };
-      const current = scenePresentation(scene.getSnapshot().scene);
-      if (current?.friendlyName === wanted?.friendlyName && current?.description === wanted?.description) {
-        await release();
-        return { ok: true, note: null };
-      }
-      const applied = scene.apply({ type: "edit-scene-presentation", target: null, presentation: wanted });
-      if (!applied.ok) {
-        await release();
-        return { ok: false, message: `${path} could not be changed in place. A comment or a shared value may be in the way; edit the file as text.` };
-      }
-      if (before !== undefined) {
-        document.edited({ document: opened.document.identity.key, editId: applied.editId, label: EDIT_LABEL });
+      const open = openScene(path);
+      if (open !== undefined) {
+        const scene = asTerrainSceneDocument(open);
+        const current = scenePresentation(scene.getSnapshot().scene);
+        if (current?.friendlyName === wanted?.friendlyName && current?.description === wanted?.description) return { ok: true, note: null };
+        const applied = scene.apply({ type: "edit-scene-presentation", target: null, presentation: wanted });
+        if (!applied.ok) return { ok: false, message: cannotChange(path) };
+        document.edited({ document: open.identity.key, editId: applied.editId, label: EDIT_LABEL });
         return { ok: true, note: "Save the scene" };
       }
-      const saved = await scene.save();
-      if (!saved.ok) {
-        scene.undo(applied.editId);
-        await release();
-        return { ok: false, message: `${path} was not saved.` };
-      }
-      await release();
-      return { ok: true, note: null };
+
+      // Only the source is written. Saving it as a document would also build the board beside it.
+      return withProjectPathWriteLock(projectId, path, async (): Promise<AssetPresentationSave> => {
+        const bytes = await fs.readProject(projectId, path);
+        if (!bytes.ok) return { ok: false, message: `${path} was not read: ${bytes.error.message}` };
+        const text = decoded(bytes.value);
+        const edited = text === null ? null : setScenePresentation(text, null, wanted);
+        if (edited?.ok !== true) return { ok: false, message: cannotChange(path) };
+        if (edited.text === text) return { ok: true, note: null };
+        const written = await fs.writeProject(projectId, path, utf8Encode(edited.text), bytes.value);
+        return written.ok ? { ok: true, note: null } : { ok: false, message: `${path} was not saved: ${written.error.message}` };
+      });
     },
   };
 }

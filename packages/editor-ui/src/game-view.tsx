@@ -1,9 +1,9 @@
-import { GAME_DRAWER_COMMANDS, listGame, type AssetLabels, type AssetPresentations, type GameDrawerCommandContext, type GameGroup, type Presentation, type ProjectLayout } from "@tk-reawakened/editor-model";
+import { GAME_DRAWER_COMMANDS, listGame, type AssetLabels, type AssetPresentations, type CommandRegistry, type GameDrawerCommandContext, type GameGroup, type Presentation, type ProjectLayout } from "@tk-reawakened/editor-model";
 import { foldPath } from "@tk-reawakened/core";
 import type { FileSystemService } from "@tk-reawakened/platform-services";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AssetDetailsDialog } from "./asset-details-dialog.tsx";
-import { CommandButton, CommandScope, useCommandContextMenu, useEditorCommands } from "./command-scope.tsx";
+import { CommandButton, CommandProvider, dispatchCommandKeys, useCommandContextMenu, useEditorCommands } from "./command-scope.tsx";
 import { IconGlyph } from "./icon-action.tsx";
 import { NamedLabel, shownName } from "./named-label.tsx";
 import { navigatorKindForPath } from "./navigator-kind.ts";
@@ -25,6 +25,8 @@ export interface GameViewProps {
   readonly collapseAnswered?: { current: number };
   /** Friendly names and descriptions; without it the list shows file names only. */
   readonly names?: AssetPresentations;
+  /** Given the list's own commands while it shows, so the workbench palette can offer them. */
+  readonly onCommands?: (commands: CommandRegistry | null) => void;
 }
 
 type Editing = { readonly path: string; readonly fileName: string; readonly fallback: string; readonly initial: Presentation | null };
@@ -34,7 +36,7 @@ type Editing = { readonly path: string; readonly fileName: string; readonly fall
  * editor yet is shown as unavailable rather than offered. One file is the tab stop, the open one if the list has it, and
  * the arrow keys move through every file of the open groups.
  */
-export function GameView({ fs, layout, onOpen, version, openPath = null, collapseRequests = 0, collapseAnswered, names }: GameViewProps) {
+export function GameView({ fs, layout, onOpen, version, openPath = null, collapseRequests = 0, collapseAnswered, names, onCommands }: GameViewProps) {
   const [groups, setGroups] = useState<readonly GameGroup[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -147,9 +149,15 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
       const label = loaded.byPath.get(foldPath(path)) ?? null;
       returnTo.current = path;
       setEditing({ path, fileName: fileNameOf(path), fallback: label?.gameName ?? fileNameOf(path), initial: label?.presentation ?? null });
-    });
+    }, () => setNote("Names unavailable"));
   };
   const commands = useEditorCommands<GameDrawerCommandContext>(GAME_DRAWER_COMMANDS, { canEditDetails, editDetails });
+  // Not a focus scope: the list sits beside an editor, and holding the keyboard must not hide that editor's commands.
+  useEffect(() => {
+    if (names === undefined || onCommands === undefined) return undefined;
+    onCommands(commands);
+    return () => onCommands(null);
+  }, [commands, names, onCommands]);
   const save = async (next: Presentation): Promise<string | null> => {
     const result = await names!.save(layout, editing!.path, next);
     if (!result.ok) return result.message;
@@ -159,7 +167,8 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
   };
 
   return (
-    <CommandScope commands={commands} as="section" class="tkr-game" aria-label="Game">
+    <CommandProvider commands={commands}>
+    <section class="tkr-game" aria-label="Game">
       <CommandButton command="game.openSettings" class="tkr-game-file tkr-game-settings" focusableWhenDisabled>
         <IconGlyph icon="settings" />
         <span class="tkr-game-file-name">Game settings</span>
@@ -225,7 +234,10 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
                         setActive(file.path);
                         if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDismissed(null);
                       }}
-                      onKeyDown={(event) => { if (event.key === "Escape" && description !== null) setDismissed(file.path); }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape" && description !== null) setDismissed(file.path);
+                        else dispatchCommandKeys(commands, event);
+                      }}
                     >
                       <button
                         type="button"
@@ -295,6 +307,7 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
       {editing === null ? null : (
         <AssetDetailsDialog fileName={editing.fileName} fallback={editing.fallback} initial={editing.initial} onSave={save} onClose={() => setEditing(null)} />
       )}
-    </CommandScope>
+    </section>
+    </CommandProvider>
   );
 }

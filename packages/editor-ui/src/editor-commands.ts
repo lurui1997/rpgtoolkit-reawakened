@@ -191,8 +191,8 @@ export function connectEditorCommands(scope: HTMLElement, registry: CommandRegis
     if (!commands.some((command) => command.id === "file.save")) commands.push(noSave);
     unregister = registry.registerMany(commands);
   };
-  const follow = (target: EventTarget | null): void => {
-    const root = target instanceof Element ? rootOf(target) : null;
+  const onFocus = (event: Event): void => {
+    const root = event.target instanceof Element ? rootOf(event.target) : null;
     if (root !== null) {
       active = root;
       const slot = root.closest(".tkr-editor-slot");
@@ -204,22 +204,17 @@ export function connectEditorCommands(scope: HTMLElement, registry: CommandRegis
         }
       }
       refresh();
-    } else if (target instanceof Element && target.closest('[role="tab"]')) {
+    } else if (event.target instanceof Element && event.target.closest('[role="tab"]')) {
       active = null;
       refresh();
     }
   };
-  const onFocus = (event: Event): void => follow(event.target);
   scope.addEventListener("focusin", onFocus);
   scope.addEventListener("pointerdown", onFocus);
   const observer = new MutationObserver(refresh);
   observer.observe(scope, { subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ["disabled", "hidden", "inert", "aria-disabled", "aria-hidden", "aria-label", "aria-labelledby", "aria-keyshortcuts", "class", "style", "data-active-editor-pane", "data-tkr-editor", "data-editor-command-id", COMMAND_SCOPE_ATTRIBUTE, COMMAND_CONTROL_ATTRIBUTE] });
   refresh();
-  // The command bar connects again when it rebuilds its registry, as opening a tab does. What holds the keyboard is
-  // still the focused area, though no focus event will say so again.
-  const held = scope.ownerDocument.activeElement;
-  if (held !== null && scope.contains(held)) follow(held);
   return () => {
     disposed = true;
     observer.disconnect();

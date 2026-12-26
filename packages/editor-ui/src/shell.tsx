@@ -359,9 +359,9 @@ export function Shell({ layout, tabs, tree, projectLayout, projectLayoutForPath,
     },
   })), [onReturnFromVisit, visits, visitSnapshot.canReturn]);
   const returnPaletteCommands = useMemo(() => createCommandRegistry(returnCommands), [returnCommands]);
-  const paletteSources = contextCommands === undefined
-    ? [projectCommands, splitCommands, outputCommands, ...(problems === undefined ? [] : [problemsCommands]), ...(onReturnFromVisit === undefined ? [] : [returnPaletteCommands])]
-    : [projectCommands, splitCommands, outputCommands, ...(problems === undefined ? [] : [problemsCommands]), contextCommands, ...(onReturnFromVisit === undefined ? [] : [returnPaletteCommands])];
+  const [gameCommands, setGameCommands] = useState<CommandRegistry | null>(null);
+  const paletteSources = [projectCommands, splitCommands, outputCommands, ...(problems === undefined ? [] : [problemsCommands]), ...(gameCommands === null ? [] : [gameCommands]),
+    ...(contextCommands === undefined ? [] : [contextCommands]), ...(onReturnFromVisit === undefined ? [] : [returnPaletteCommands])];
   const hostCommands = useMemo(() => createCommandRegistry([...(workbenchExtraCommands ?? []), ...(onReturnFromVisit === undefined ? [] : returnCommands)]), [workbenchExtraCommands, returnCommands, onReturnFromVisit]);
   return (
     <CommandProvider commands={projectCommands}>
@@ -436,7 +436,7 @@ export function Shell({ layout, tabs, tree, projectLayout, projectLayoutForPath,
       }
       panels={{
         files: <FilesView tree={tree} onOpened={onOpened} {...(onImportBoard === undefined ? {} : { onImportBoard })} {...(onUseAsGameSoundFont === undefined ? {} : { onUseAsGameSoundFont })} />,
-        game: <GameView fs={fs} layout={activeLayout} onOpen={onOpenPath} version={[version, tabsSnapshot.tabs.length]} openPath={openFile} collapseRequests={collapseGame} collapseAnswered={collapseGameAnswered} {...(presentations === undefined ? {} : { names: presentations })} />,
+        game: <GameView fs={fs} layout={activeLayout} onOpen={onOpenPath} version={[version, tabsSnapshot.tabs.length]} openPath={openFile} collapseRequests={collapseGame} collapseAnswered={collapseGameAnswered} onCommands={setGameCommands} {...(presentations === undefined ? {} : { names: presentations })} />,
         ...(browserForShelf === undefined ? {} : { tileset: shelfOwnsInspector ? null : <TilesetBrowser key={browserKey} context={browserForShelf} /> }),
         ...(creatorTests === undefined ? {} : { tests: <TestsView controller={creatorTests} /> }),
         ...(workspace === undefined || historyPanel === undefined ? {} : { history: <DocumentHistoryView workspace={workspace} files={historyPanel.files} activePath={active} {...(historyPanel.scm === undefined ? {} : { scm: historyPanel.scm })} {...(historyPanel.projectName === undefined ? {} : { projectName: historyPanel.projectName })} openCurationReview={historyPanel.openCurationReview ?? null} {...(historyPanel.mountPreview === undefined ? {} : { mountPreview: historyPanel.mountPreview })} {...(historyPanel.offer === undefined ? {} : { offerIgnore: historyPanel.offer.isEnabled, onNeverOfferIgnore: historyPanel.offer.onNever })} /> }),
