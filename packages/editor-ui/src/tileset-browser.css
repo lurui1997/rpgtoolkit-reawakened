@@ -6718,3 +6718,9 @@ input.tkr-character-reference { font-family: var(--tkr-font-mono); }
   .tkr-animation-body { grid-template-columns: minmax(0, 1fr); }
   .tkr-animation-properties { border-inline-start: 0; border-block-start: 1px solid var(--tkr-border-subtle); }
 }
+
+/* A question that lists files, one kind to a line (#3187). */
+.tkr-dialog-detail {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

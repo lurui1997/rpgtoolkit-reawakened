@@ -6,6 +6,7 @@ import { keepBeforeDelete } from "./history-support.ts";
 import { HISTORY_FOLDER } from "./document-history.ts";
 import { isViewableImagePath } from "./image-view.ts";
 import { isAudioPlayerPath } from "./audio-player.ts";
+import { mentions, reviewRename, type RenameReview, type RenameUpdate } from "./rename-references.ts";
 import type { DocumentWorkspace, WorkspaceOpenError } from "./workspace.ts";
 
 /**
@@ -75,6 +76,14 @@ export interface ProjectTreeOptions {
     readonly shell?: ShellService;
   };
   readonly workspace: DocumentWorkspace;
+  /** The game whose references a file rename keeps (docs/design/rename-references.md). */
+  readonly references?: { readonly projectId: string; readonly layout: ProjectLayout };
+}
+
+/** The files a rename changes or cannot vouch for, one line each. */
+function reviewDetail(review: RenameReview): string {
+  const updates = review.updates.length === 0 ? [] : [`Updates: ${review.updates.map((update) => update.path).join(", ")}`];
+  return [...updates, ...review.doubts.map((doubt) => `${doubt.reason}: ${doubt.path}`)].join("\n");
 }
 
 function parentOf(path: string): string {
@@ -176,6 +185,78 @@ export function createProjectTree(options: ProjectTreeOptions): ProjectTree {
     return { ok: false, reason, message: text };
   };
 
+  const renameFile = async (game: NonNullable<ProjectTreeOptions["references"]>, path: string, target: string, newName: string): Promise<TreeOperationResult> => {
+    let review: RenameReview;
+    try {
+      review = await reviewRename(fs, game.projectId, game.layout, path, newName);
+    } catch (error) {
+      return fail("failed", `Nothing was renamed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const refuseOpen = () => {
+      const moving = underOpenDocument(path);
+      if (moving !== null) return fail("refused", `Close ${moving} first. Nothing was renamed.`);
+      // A file that refers to it may stay open, as long as nothing in it is waiting to be saved.
+      const rewritten = new Set(review.updates.map((update) => foldPath(update.path)));
+      // Unsaved work that uses the old name would be written back with it, whether or not the saved file does yet.
+      const unsaved = workspace.documents().filter((document) => document.getSnapshot().dirty
+        && (rewritten.has(foldPath(document.identity.path)) || mentions(document.serialize(), nameOf(path)))).map((document) => document.identity.path);
+      return unsaved.length === 0 ? null : fail("refused", `Save ${unsaved.join(", ")} first. Nothing was renamed.`);
+    };
+    const held = refuseOpen();
+    if (held !== null) return held;
+    if (review.updates.length > 0 || review.doubts.length > 0) {
+      const answer = await dialogs.ask({
+        message: `Rename to ${newName}?`,
+        detail: reviewDetail(review),
+        choices: [{ id: "rename", label: "Rename" }, { id: "cancel", label: "Cancel" }],
+        cancel: "cancel",
+      });
+      if (answer !== "rename") return { ok: false, reason: "cancelled", message: `${path} was not renamed.` };
+      const heldSince = refuseOpen();
+      if (heldSince !== null) return heldSince;
+    }
+    // With nothing to rewrite, a host that renames in one step does so.
+    if (review.updates.length === 0) {
+      const renamed = await fs.rename(path, target);
+      if (renamed.ok) {
+        await tree.refresh();
+        return { ok: true };
+      }
+      if (renamed.error.code !== "unavailable") return fail("failed", `Could not rename ${path} to ${newName}: ${renamed.error.message}`);
+    }
+    const moved = await moveWithReferences(game.projectId, path, target, review.updates);
+    await tree.refresh();
+    return moved === null ? { ok: true } : fail("failed", moved);
+  };
+
+  /**
+   * Copy to the new name, rewrite the references, then delete the old file, as one checkpoint group (ADR 0022 D12.10
+   * item 3). The old file goes last, so a stop part way leaves both names; any failure puts the group back.
+   * Resolves to `null`, or to what to tell the creator.
+   */
+  const moveWithReferences = async (projectId: string, path: string, target: string, updates: readonly RenameUpdate[]): Promise<string | null> => {
+    const read = await fs.readProject(projectId, path);
+    if (!read.ok) return `Could not read ${path}: ${read.error.message}`;
+    // A file that refers to itself takes its rewrite to the new name.
+    const own = updates.find((update) => update.path === path);
+    const others = updates.filter((update) => update !== own);
+    const group = await workspace.checkpoints.commit([
+      { path: target, bytes: own?.after ?? read.value, expectedBefore: null },
+      ...others.map((update) => ({ path: update.path, bytes: update.after, expectedBefore: update.before, dependsOn: [target] })),
+      { path, bytes: null, expectedBefore: read.value, dependsOn: [target, ...others.map((update) => update.path)] },
+    ], { consented: true });
+    if (!group.ok) return `Could not rename ${path}: ${group.error.message}`;
+    const done = (status: string): boolean => status === "written" || status === "already-as-wanted";
+    const failed = group.value.files.find((entry) => !done(entry.status));
+    if (failed === undefined) return null;
+    const why = `Could not rename ${path}: ${failed.message ?? failed.path}`;
+    // Nothing written means nothing to put back.
+    if (!group.value.files.some((entry) => entry.writeReceipt)) return `${why} Nothing changed.`;
+    const restored = await workspace.checkpoints.restore(group.value.id);
+    const stuck = !restored.ok || restored.value.files.some((entry) => entry.status === "failed" || entry.status === "kept-uncertain" || entry.status === "kept-changed");
+    return `${why} ${stuck ? "Open Project recovery." : "Nothing changed."}`;
+  };
+
   const tree: ProjectTree = {
     getSnapshot: () => snapshot,
     subscribe(listener) {
@@ -265,6 +346,11 @@ export function createProjectTree(options: ProjectTreeOptions): ProjectTree {
       // The file may have been opened while the folder was read.
       const heldSince = refuseOpen();
       if (heldSince !== null) return heldSince;
+      const file = siblings.value.find((entry) => entry.name === nameOf(path))?.kind === "file";
+      // A folder, or a change of case alone, leaves every reference reading as before or is not traced.
+      if (options.references !== undefined && file && foldPath(newName) !== foldPath(nameOf(path))) {
+        return renameFile(options.references, path, target, newName);
+      }
       const renamed = await fs.rename(path, target);
       if (!renamed.ok) return fail("failed", `Could not rename ${path} to ${newName}: ${renamed.error.message}`);
       if (expanded.delete(path)) expanded.add(target);

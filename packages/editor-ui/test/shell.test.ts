@@ -571,6 +571,24 @@ test("a friendly name is set, shown beside the file name, described and cleared 
   ok(s.el.querySelector("dialog.tkr-asset-details") !== null, "running it from the palette opens the dialog");
 });
 
+test("the Files list offers a friendly name beside Rename, and Shift+F2 does not rename (#3187)", async () => {
+  const s = await setup(["folderWrite"], FILES, { names: true });
+  await click(row(s.el, "Boards"));
+  await key(row(s.el, "Boards"), "ArrowRight");
+  await click(row(s.el, "village.brd"));
+  await key(row(s.el, "village.brd"), "F2", { shiftKey: true });
+  ok(s.el.querySelector(".tkr-files-rename-row") === null, "the file is not being renamed");
+  const dialog = s.el.querySelector("dialog.tkr-asset-details")!;
+  const input = dialog.querySelector("input")!;
+  await act(() => { input.value = "Village square"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(dialog.querySelector('[data-command="details.apply"]')!);
+  ok(s.el.querySelector("dialog.tkr-asset-details") === null, dialog.textContent ?? "");
+  equal((await s.host.fs.stat("Boards/village.brd")).ok, true, "the file keeps its name");
+  await act(() => { s.layout.show("game"); });
+  await settle();
+  equal(s.el.querySelector('.tkr-game-file[data-path="Boards/village.brd"] .tkr-game-file-name')?.textContent, "Village square");
+});
+
 test("tabs show unsaved work, move with the arrow keys, and a refused close says why and keeps the document", async () => {
   const s = await setup();
   await click(row(s.el, "Boards"));

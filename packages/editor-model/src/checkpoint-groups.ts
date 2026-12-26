@@ -695,6 +695,8 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     readonly isolateRefusals?: boolean;
     readonly curationOwner?: CurationOwner;
     readonly curationPurpose?: CurationPurpose;
+    /** The creator has already confirmed exactly these files, so no second question is asked. */
+    readonly consented?: boolean;
   } = {}, isCurrent?: (() => boolean) | null, creation?: {
     readonly guard: (path: string, bytes: Uint8Array) => Promise<string | null>;
     readonly isCurrent: (() => boolean) | null;
@@ -749,7 +751,14 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
       let retainedSlots: RetainedSlots | undefined;
       if (!changed && restoring && isTileset(path)) {
         const saved = await savedCurrent(path);
-        const protection = protectSavedSlots(path, saved, bytes, discardHistory);
+        // A move takes no slot away: these exact bytes are being written under another name.
+        let movedAway = false;
+        for (const other of bytes === null && saved !== null ? targets : []) {
+          if (other === target) continue;
+          // Written by this capture, or still there because the move never removed it.
+          if ("bytes" in other && other.bytes !== null && sameBytes(other.bytes, saved) || sameBytes(await savedCurrent(other.path), saved)) movedAway = true;
+        }
+        const protection = movedAway ? null : protectSavedSlots(path, saved, bytes, discardHistory);
         if (protection !== null) {
           if (!sameBytes(before, saved)) throw new Error(`${path} has unsaved changes; save or discard them before restoring an older tileset layout.`);
           if ("keep" in protection) {
@@ -796,7 +805,7 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     const currentRequest = creation?.isCurrent ?? isCurrent;
     requireCurrentProject(currentRequest);
     if (creation === undefined && (reason === "before-script" ? !await env.consent(collisions, "reviewed-scripts")
-      : reason === "before-wizard" && collisions.length > 0 && !await env.consent(collisions))) {
+      : reason === "before-wizard" && collisions.length > 0 && options.consented !== true && !await env.consent(collisions))) {
       throw new Error("Cancelled; no target files changed.");
     }
     requireCurrentProject(currentRequest);
@@ -1097,7 +1106,14 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
             throw new Error(`${file.path} no longer matches either version in this checkpoint; the newer saved file was kept.`);
           }
         }
-        if (tileset) {
+        // A file may go when its exact bytes are already on disk under the name this group moved them to.
+        let movedAway = false;
+        if (bytes === null) {
+          for (const other of group.files) {
+            if (other !== file && other.after === file.before && await diskHash(other.path) === file.before) movedAway = true;
+          }
+        }
+        if (tileset && !movedAway) {
           const oldCount = savedTileset(file.path, saved)?.tiles.length ?? 0;
           if (oldCount > 0 && (savedTileset(file.path, bytes)?.tiles.length ?? 0) < oldCount) {
             throw new Error(`${keptSlots([1, oldCount])} A recovery write cannot remove saved slots. Choose the older version again to restore compatible pixels.`);
@@ -1422,8 +1438,8 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     async apply(id: string): Promise<PlatformResult<CheckpointGroup>> {
       try { return platformOk(await execute(await load(id))); } catch (error) { return platformError("io-error", message(error)); }
     },
-    async commit(targets: readonly CheckpointTarget[]): Promise<PlatformResult<CheckpointGroup>> {
-      try { return platformOk(await execute(await capture(targets, "before-wizard"))); } catch (error) { return platformError("io-error", message(error)); }
+    async commit(targets: readonly CheckpointTarget[], options: { readonly consented?: boolean } = {}): Promise<PlatformResult<CheckpointGroup>> {
+      try { return platformOk(await execute(await capture(targets, "before-wizard", options))); } catch (error) { return platformError("io-error", message(error)); }
     },
     async restoreTargets(targets: readonly CheckpointTarget[], restores: string | null = null, uncovered: readonly CheckpointUncovered[] = []): Promise<PlatformResult<CheckpointGroup>> {
       try {
@@ -1609,7 +1625,7 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     prepareScripts: (targets: readonly CheckpointTarget[], name: string, isCurrent?: () => boolean) => serial(() => api.prepareScripts(targets, name, isCurrent)),
     registerWritten: (id: string, path: string, bytes: Uint8Array | null) => serial(() => api.registerWritten(id, path, bytes)),
     apply: (id: string) => recover(id, api.apply),
-    commit: (targets: readonly CheckpointTarget[]) => serial(() => api.commit(targets)),
+    commit: (targets: readonly CheckpointTarget[], options?: { readonly consented?: boolean }) => serial(() => api.commit(targets, options)),
     restoreTargets: (targets: readonly CheckpointTarget[], restores?: string | null, uncovered?: readonly CheckpointUncovered[]) => serial(() => api.restoreTargets(targets, restores, uncovered)),
     createNamedCheckpoint: (name: string, targets: readonly CheckpointTarget[], uncovered?: readonly CheckpointUncovered[]) => serial(() => api.createNamedCheckpoint(name, targets, uncovered)),
     preview: (id: string, path: string, version?: "before" | "after") => serial(() => api.preview(id, path, version)),

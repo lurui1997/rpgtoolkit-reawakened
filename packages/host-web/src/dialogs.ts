@@ -53,7 +53,9 @@ export function createPageDialogs(page: Document): DialogService {
           button.addEventListener("click", () => finish(choice.id));
           return button;
         }));
-        dialog.append(paragraph(question.message, messageId), paragraph(question.detail, detailId), buttons);
+        const detail = paragraph(question.detail, detailId);
+        detail.className = "tkr-dialog-detail";
+        dialog.append(paragraph(question.message, messageId), detail, buttons);
         return question.cancel;
       });
     },
