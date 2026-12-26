@@ -1057,6 +1057,7 @@ export {
 } from "./character-move-commands.ts";
 export {
   ASSET_DETAILS_COMMANDS,
+  GROUP_DIALOG_COMMANDS,
   FILES_COMMANDS,
   GAME_DRAWER_COMMANDS,
   PACKAGE_COMMANDS,
@@ -1064,6 +1065,7 @@ export {
   PROJECT_OPEN_COMMANDS,
   STORED_PROJECT_COMMANDS,
   type AssetDetailsCommandContext,
+  type GroupDialogCommandContext,
   type FilesCommandContext,
   type FilesSelection,
   type GameDrawerCommandContext,
@@ -1163,4 +1165,4 @@ export { createTilesetCurationSession } from "./tileset-curation.ts";
 export { createRecoveryPreviewProtocol } from "./recovery-preview-protocol.ts";
 export { readTileset as readLegacyTileset } from "@tk-reawakened/core";
 export { loadProjectMetadata, updateProjectMetadata, unresolvedProjectEntries, type ProjectMetadata, type ProjectMetadataUpdate } from "./project-metadata.ts";
-export { createAssetPresentations, type AssetLabel, type AssetLabels, type AssetPresentations, type AssetPresentationsOptions, type AssetPresentationSave, type Presentation } from "./asset-presentations.ts";
+export { createAssetPresentations, type AssetGroupChange, type AssetGroupSave, type ProjectGroup, type AssetLabel, type AssetLabels, type AssetPresentations, type AssetPresentationsOptions, type AssetPresentationSave, type Presentation } from "./asset-presentations.ts";
