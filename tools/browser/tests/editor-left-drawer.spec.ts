@@ -41,7 +41,8 @@ test("the left drawer folds its Game list, marks the open file, uses its full wi
   // Rows run from edge to edge, straight under the navigator's own bar.
   const body = (await drawer.locator(".tkr-panel-group").boundingBox())!;
   const bar = (await drawer.locator(".tkr-panel-group-header").boundingBox())!;
-  const row = (await marked.boundingBox())!;
+  // The whole row carries the mark: the file's button and the buttons beside it.
+  const row = (await game.locator("li.tkr-game-row").filter({ has: page.locator('[aria-current="true"]') }).boundingBox())!;
   const settings = (await game.getByRole("button", { name: "Game settings" }).boundingBox())!;
   const handleEdge = (await drawer.getByRole("separator").first().boundingBox())!.x;
   expect(row.x - body.x).toBeLessThanOrEqual(1);

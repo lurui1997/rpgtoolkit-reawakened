@@ -88,6 +88,9 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
   useEffect(() => {
     if (groups === null || answered.current === collapseRequests) return; // nothing to fold until the first listing arrives
     answered.current = collapseRequests;
+    // The heading takes the keyboard while the list still shows: a browser may drop it the moment a list is hidden.
+    const held = document.activeElement?.closest("ul")?.closest(".tkr-game-group") ?? null;
+    if (held !== null && root.current?.contains(held) === true) held.querySelector<HTMLElement>(".tkr-game-group-toggle")?.focus();
     setCollapsed(new Set(groups.map((group) => group.kind)));
   }, [collapseRequests, groups, answered]);
 
@@ -268,7 +271,7 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
                         </button>
                       )}
                       {isCurrent && names !== undefined && canEditDetails === true ? (
-                        <CommandButton command="game.editDetails" class="tkr-game-row-action" aria-label={`Edit friendly name, ${name}`}>
+                        <CommandButton command="game.editDetails" class="tkr-game-row-action" aria-label="Edit friendly name">
                           <IconGlyph icon="draw" />
                         </CommandButton>
                       ) : null}

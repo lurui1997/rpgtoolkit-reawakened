@@ -2583,6 +2583,18 @@ fieldset.tkr-web-project-controls {
   inline-size: auto;
 }
 
+/* The open file's mark covers its whole row, the row's buttons too, so it still reaches the resize handle (#5007). */
+.tkr-game-group li.tkr-game-row:has(> .tkr-game-file[aria-current="true"]) {
+  background: var(--tkr-accent-subtle);
+  border-radius: var(--tkr-radius-sm);
+  box-shadow: inset 0 0 0 1px var(--tkr-selection-border);
+}
+
+.tkr-game-row > .tkr-game-file[aria-current="true"] {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
 .tkr-named {
   display: flex;
   flex-direction: column;
