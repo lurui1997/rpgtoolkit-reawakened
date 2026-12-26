@@ -1,6 +1,6 @@
 # The project document (`.tkrproj`)
 
-**Status: decided contract, first slice, `1.0.0-pre.1`.** Not implemented yet. This is a **Reawakened rule** for the editor's own metadata, not a Toolkit 3.1 behaviour. It registers only what [names, descriptions and groups](native-presentation.md) need; the rest of the project document is [still open](#not-decided-here) under [#3234](https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/3234). It sits on the common rules of [native-contracts.md](native-contracts.md). The schema is [tkr-project.schema.json](../schemas/tkr-project.schema.json).
+**Status: decided contract, first slice, `1.0.0-pre.1`.** `packages/native-data` reads and edits it. This is a **Reawakened rule** for the editor's own metadata, not a Toolkit 3.1 behaviour. It registers only what [names, descriptions and groups](native-presentation.md) need; the rest of the project document is [still open](#not-decided-here) under [#3234](https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/3234). It sits on the common rules of [native-contracts.md](native-contracts.md). The schema is [tkr-project.schema.json](../schemas/tkr-project.schema.json).
 
 **How it was decided.** The slice was taken on 2026-12-26 by the coordinating agent session under the owner's delegation, "Use your best recommendations". The owner has not ruled on it explicitly. It can be revisited.
 
@@ -120,7 +120,7 @@ Each of these makes the whole document unreadable, with a located problem:
 
 - **Only a creator's own command writes it**: naming, describing or grouping something whose metadata belongs here. Opening a project, importing and building never create or change it.
 - A missing file is created with the stamp and that one change.
-- A change is a [splice](native-contracts.md#preservation) into the text. Comments, order, quoting and line endings elsewhere stay as written. A change that would remove a comment, or alter a value shared through an anchor, is refused and the file is left as written.
+- A change is a [splice](native-contracts.md#preservation) into the text. Comments, order, quoting and line endings elsewhere stay as written. A change that would remove a comment, alter a value shared through an anchor, or change anything in the file besides what was asked for, is refused and the file is left as written.
 - A new group is inserted in ASCII order of `id`; a new membership or presentation entry in ASCII order of the folded `asset`. Existing entries are never reordered. Two branches that add the same thing then add it at the same place, where Git reports a conflict.
 - Clearing a name and description removes the entry; removing the last entry of a list removes the key, and an `organization` with no list left is removed too. Deleting a group removes it and its memberships. The editor never deletes the file, so undoing the first change leaves the stamp.
 

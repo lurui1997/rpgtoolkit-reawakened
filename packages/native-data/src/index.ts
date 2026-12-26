@@ -133,3 +133,11 @@ export {
   type ArtworkSample, type ArtworkRecipe, type ArtworkRecipeTransform, type ArtworkRecolour, type ArtworkPatch, type ArtworkLocalRecolour, type ArtworkOverride,
 } from "./artwork-source.ts";
 export { insertArtworkSourceLayer } from "./artwork-source-pixel-layer.ts";
+
+export {
+  PROJECT_CONTRACT, PROJECT_VERSION, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_CATEGORY_FOLDERS,
+  readProject, newProjectText, isProjectAssetPath, isInProjectCategory, projectGroupId,
+  setProjectPresentation, setResourcePresentation, addProjectGroup, renameProjectGroup, removeProjectGroup, setProjectMembership,
+  type ProjectCategory, type ProjectDocument, type ProjectEditResult, type ProjectGroup, type ProjectMembership,
+  type ProjectProblem, type ProjectReadResult, type ProjectResource,
+} from "./project.ts";
