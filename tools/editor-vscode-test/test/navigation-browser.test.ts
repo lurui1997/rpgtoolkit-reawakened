@@ -564,8 +564,8 @@ test("disposing the workbench cancels an open asset picker and removes its page 
   equal(document.querySelector('[role="dialog"]'), null, "the picker overlay is removed with the workbench");
 });
 
-test("the browser says what it cannot do: no rename, no handing a file to the OS", async () => {
-  const { web, element } = project();
+test("the browser renames a file without a one-step rename, and says it cannot hand one to the OS", async () => {
+  const { root, web, element } = project();
   const bench = await benchFor(web, element);
   await click(row(element, "Misc"));
   await key(row(element, "Misc"), "ArrowRight");
@@ -577,7 +577,8 @@ test("the browser says what it cannot do: no rename, no handing a file to the OS
   const field = element.querySelector<HTMLInputElement>('.tkr-files-rename-row input')!;
   await act(() => { field.value = "notes.txt"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await click(button(element, "Rename"));
-  match(element.querySelector(".tkr-files-message")?.textContent ?? "", /does not provide a portable atomic rename/);
+  await until(() => root.read("Misc/notes.txt") !== null && root.read("Misc/readme.txt") === null, "the file is under its new name");
+  deepEqual(root.read("Misc/notes.txt"), new Uint8Array([2]));
   bench.dispose();
 });
 
