@@ -1,4 +1,5 @@
-import { ASSET_DETAILS_COMMANDS, type AssetDetailsCommandContext, type Presentation } from "@tk-reawakened/editor-model";
+import { ASSET_DETAILS_COMMANDS, foldPath, type AssetDetailsCommandContext, type AssetPresentations, type Presentation, type ProjectLayout } from "@tk-reawakened/editor-model";
+import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CommandButton, CommandScope, useEditorCommands } from "./command-scope.tsx";
 
@@ -13,6 +14,51 @@ export interface AssetDetailsDialogProps {
   /** Resolves to `null` when saved, or to why it was not. */
   readonly onSave: (next: Presentation) => Promise<string | null>;
   readonly onClose: () => void;
+}
+
+export interface AssetDetails {
+  /** Open the dialog for the file at `path`, which the list shows as `fileName`. */
+  readonly edit: (path: string, fileName: string) => void;
+  readonly dialog: JSX.Element | null;
+}
+
+/** The friendly-name dialog as a list uses it: read afresh, save, then give the keyboard back to the row. */
+export function useAssetDetails(names: AssetPresentations | undefined, layout: ProjectLayout, events: {
+  readonly note: (note: string | null) => void;
+  readonly returnFocus: (path: string) => void;
+}): AssetDetails {
+  const [editing, setEditing] = useState<{ path: string; fileName: string; fallback: string; initial: Presentation | null } | null>(null);
+  const returnTo = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (editing !== null || returnTo.current === null) return;
+    const path = returnTo.current;
+    returnTo.current = null;
+    events.returnFocus(path);
+  }, [editing]);
+
+  const edit = (path: string, fileName: string): void => {
+    if (names === undefined) return;
+    events.note(null);
+    // Read this one again, so the dialog starts from what is in the file now.
+    void names.load(layout, [path]).then((loaded) => {
+      const label = loaded.byPath.get(foldPath(path)) ?? null;
+      returnTo.current = path;
+      setEditing({ path, fileName, fallback: label?.gameName ?? fileName, initial: label?.presentation ?? null });
+    }, () => events.note("Names unavailable"));
+  };
+  const save = async (next: Presentation): Promise<string | null> => {
+    const result = await names!.save(layout, editing!.path, next);
+    if (!result.ok) return result.message;
+    events.note(result.note);
+    return null;
+  };
+
+  return {
+    edit,
+    dialog: editing === null ? null
+      : <AssetDetailsDialog fileName={editing.fileName} fallback={editing.fallback} initial={editing.initial} onSave={save} onClose={() => setEditing(null)} />,
+  };
 }
 
 /** The modal that edits one friendly name and description. A refused save keeps what was typed. */

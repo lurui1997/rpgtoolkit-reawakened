@@ -40,7 +40,7 @@ export interface AssetPresentations {
   /** Whether the file at `path` can be given a name here, or why not. */
   editable(layout: ProjectLayout, path: string): true | string;
   save(layout: ProjectLayout, path: string, next: Presentation | null): Promise<AssetPresentationSave>;
-  /** Call `listener` when an open scene `load` has read changes its name or description, as on Undo. */
+  /** Call `listener` when a name is saved, or an open scene `load` has read changes it, as on Undo. */
   subscribe(listener: () => void): () => void;
 }
 
@@ -88,8 +88,12 @@ export function createAssetPresentations({ projectId, fs, workspace, show, docum
       const next = read();
       if (next === held) return;
       held = next;
-      for (const listener of [...listeners]) listener();
+      changed();
     });
+  };
+
+  const changed = (): void => {
+    for (const listener of [...listeners]) listener();
   };
 
   const sceneLabel = async (path: string): Promise<AssetLabel | null> => {
@@ -165,7 +169,10 @@ export function createAssetPresentations({ projectId, fs, workspace, show, docum
       if (!isScene(path)) {
         const relative = inProject(layout, path)!;
         const result = await updateProjectMetadata(fs, projectId, layout, (text) => setResourcePresentation(text, relative, wanted));
-        return result.ok ? { ok: true, note: null } : { ok: false, message: result.message };
+        if (!result.ok) return { ok: false, message: result.message };
+        // Every list that shows names reads them again, not only the one that saved.
+        changed();
+        return { ok: true, note: null };
       }
 
       // Naming a scene is an edit to it: its build and history belong to its own Save, never to a write from here.
@@ -184,6 +191,7 @@ export function createAssetPresentations({ projectId, fs, workspace, show, docum
       const applied = asTerrainSceneDocument(open).apply({ type: "edit-scene-presentation", target: null, presentation: wanted });
       if (!applied.ok) return { ok: false, message: `${path} could not be changed in place. Open it as text to see why.` };
       document.edited({ document: open.identity.key, editId: applied.editId, label: EDIT_LABEL });
+      changed();
       return { ok: true, note: "Save the scene" };
     },
   };

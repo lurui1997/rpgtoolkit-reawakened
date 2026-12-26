@@ -270,7 +270,7 @@ export function createWorkbench(project: WebProject, element: HTMLElement, optio
   const main = options.main ?? null;
   const { workspace, services } = project;
   const outputLog = options.outputLog ?? createSessionMessageLog();
-  const tree = createProjectTree({ services, workspace });
+  const tree = createProjectTree({ services, workspace, references: { projectId: project.project.id, layout: projectLayout } });
   const tabs = createTabs(workspace);
   const visits = createVisits(workspace);
   const layoutPanels = services.nativeMenu === undefined && options.menuIconUrl !== undefined

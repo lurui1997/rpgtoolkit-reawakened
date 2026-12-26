@@ -1,8 +1,8 @@
-import { GAME_DRAWER_COMMANDS, listGame, type AssetLabels, type AssetPresentations, type CommandRegistry, type GameDrawerCommandContext, type GameGroup, type Presentation, type ProjectLayout } from "@tk-reawakened/editor-model";
+import { GAME_DRAWER_COMMANDS, listGame, type AssetLabels, type AssetPresentations, type CommandRegistry, type GameDrawerCommandContext, type GameGroup, type ProjectLayout } from "@tk-reawakened/editor-model";
 import { foldPath } from "@tk-reawakened/core";
 import type { FileSystemService } from "@tk-reawakened/platform-services";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AssetDetailsDialog } from "./asset-details-dialog.tsx";
+import { useAssetDetails } from "./asset-details-dialog.tsx";
 import { CommandButton, CommandProvider, dispatchCommandKeys, useCommandContextMenu, useEditorCommands } from "./command-scope.tsx";
 import { IconGlyph } from "./icon-action.tsx";
 import { NamedLabel, shownName } from "./named-label.tsx";
@@ -29,7 +29,6 @@ export interface GameViewProps {
   readonly onCommands?: (commands: CommandRegistry | null) => void;
 }
 
-type Editing = { readonly path: string; readonly fileName: string; readonly fallback: string; readonly initial: Presentation | null };
 
 /**
  * The Game view (T-02): the project's files grouped by what they are. Each group is a labelled list; a file with no
@@ -45,11 +44,9 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
   const root = useRef<HTMLDivElement>(null);
   const [labels, setLabels] = useState<AssetLabels | null>(null);
   const [reloads, setReloads] = useState(0);
-  const [editing, setEditing] = useState<Editing | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const returnTo = useRef<string | null>(null);
   const menu = useCommandContextMenu(["game.editDetails"], "File actions");
   const [menuAt, setMenuAt] = useState<string | null>(null);
 
@@ -66,14 +63,6 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
     });
     return () => { current = false; };
   }, [names, groups, layout, reloads]);
-
-  // Back to the row the dialog was opened from.
-  useEffect(() => {
-    if (editing !== null || returnTo.current === null) return;
-    const path = returnTo.current;
-    returnTo.current = null;
-    [...(root.current?.querySelectorAll<HTMLElement>(".tkr-game-file") ?? [])].find((row) => row.dataset.path === path)?.focus();
-  }, [editing]);
 
   const toggleGroup = (kind: string): void => {
     setCollapsed((previous) => {
@@ -135,21 +124,18 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
     const folder = (groups ?? []).find((group) => group.files.some((file) => file.path === path))?.folder;
     return folder === undefined ? path : path.slice(folder.length + 1);
   };
+  const details = useAssetDetails(names, layout, {
+    note: setNote,
+    // Back to the row the dialog was opened from.
+    returnFocus: (path) => [...(root.current?.querySelectorAll<HTMLElement>(".tkr-game-file") ?? [])].find((row) => row.dataset.path === path)?.focus(),
+  });
   const editable = current === null || names === undefined ? null : names.editable(layout, current.path);
   const canEditDetails: true | string = names === undefined ? "Names unavailable here"
     : current === null || editable === null ? "Select a file"
     : editable !== true ? editable
     : labels === null ? "Still reading names" : true;
   const editDetails = (): void => {
-    if (current === null || names === undefined) return;
-    const path = current.path;
-    setNote(null);
-    // Read this one again, so the dialog starts from what is in the file now.
-    void names.load(layout, [path]).then((loaded) => {
-      const label = loaded.byPath.get(foldPath(path)) ?? null;
-      returnTo.current = path;
-      setEditing({ path, fileName: fileNameOf(path), fallback: label?.gameName ?? fileNameOf(path), initial: label?.presentation ?? null });
-    }, () => setNote("Names unavailable"));
+    if (current !== null) details.edit(current.path, fileNameOf(current.path));
   };
   const commands = useEditorCommands<GameDrawerCommandContext>(GAME_DRAWER_COMMANDS, { canEditDetails, editDetails });
   // Not a focus scope: the list sits beside an editor, and holding the keyboard must not hide that editor's commands.
@@ -158,14 +144,6 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
     onCommands(commands);
     return () => onCommands(null);
   }, [commands, names, onCommands]);
-  const save = async (next: Presentation): Promise<string | null> => {
-    const result = await names!.save(layout, editing!.path, next);
-    if (!result.ok) return result.message;
-    setNote(result.note);
-    setReloads((count) => count + 1);
-    return null;
-  };
-
   return (
     <CommandProvider commands={commands}>
     <section class="tkr-game" aria-label="Game">
@@ -304,9 +282,7 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
           );
         })}
       </div>
-      {editing === null ? null : (
-        <AssetDetailsDialog fileName={editing.fileName} fallback={editing.fallback} initial={editing.initial} onSave={save} onClose={() => setEditing(null)} />
-      )}
+      {details.dialog}
     </section>
     </CommandProvider>
   );

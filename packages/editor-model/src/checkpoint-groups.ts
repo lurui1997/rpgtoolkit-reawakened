@@ -695,6 +695,8 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     readonly isolateRefusals?: boolean;
     readonly curationOwner?: CurationOwner;
     readonly curationPurpose?: CurationPurpose;
+    /** The creator has already confirmed exactly these files, so no second question is asked. */
+    readonly consented?: boolean;
   } = {}, isCurrent?: (() => boolean) | null, creation?: {
     readonly guard: (path: string, bytes: Uint8Array) => Promise<string | null>;
     readonly isCurrent: (() => boolean) | null;
@@ -796,7 +798,7 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     const currentRequest = creation?.isCurrent ?? isCurrent;
     requireCurrentProject(currentRequest);
     if (creation === undefined && (reason === "before-script" ? !await env.consent(collisions, "reviewed-scripts")
-      : reason === "before-wizard" && collisions.length > 0 && !await env.consent(collisions))) {
+      : reason === "before-wizard" && collisions.length > 0 && options.consented !== true && !await env.consent(collisions))) {
       throw new Error("Cancelled; no target files changed.");
     }
     requireCurrentProject(currentRequest);
@@ -1422,8 +1424,8 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     async apply(id: string): Promise<PlatformResult<CheckpointGroup>> {
       try { return platformOk(await execute(await load(id))); } catch (error) { return platformError("io-error", message(error)); }
     },
-    async commit(targets: readonly CheckpointTarget[]): Promise<PlatformResult<CheckpointGroup>> {
-      try { return platformOk(await execute(await capture(targets, "before-wizard"))); } catch (error) { return platformError("io-error", message(error)); }
+    async commit(targets: readonly CheckpointTarget[], options: { readonly consented?: boolean } = {}): Promise<PlatformResult<CheckpointGroup>> {
+      try { return platformOk(await execute(await capture(targets, "before-wizard", options))); } catch (error) { return platformError("io-error", message(error)); }
     },
     async restoreTargets(targets: readonly CheckpointTarget[], restores: string | null = null, uncovered: readonly CheckpointUncovered[] = []): Promise<PlatformResult<CheckpointGroup>> {
       try {
@@ -1609,7 +1611,7 @@ export function createCheckpointGroups(env: CheckpointEnvironment) {
     prepareScripts: (targets: readonly CheckpointTarget[], name: string, isCurrent?: () => boolean) => serial(() => api.prepareScripts(targets, name, isCurrent)),
     registerWritten: (id: string, path: string, bytes: Uint8Array | null) => serial(() => api.registerWritten(id, path, bytes)),
     apply: (id: string) => recover(id, api.apply),
-    commit: (targets: readonly CheckpointTarget[]) => serial(() => api.commit(targets)),
+    commit: (targets: readonly CheckpointTarget[], options?: { readonly consented?: boolean }) => serial(() => api.commit(targets, options)),
     restoreTargets: (targets: readonly CheckpointTarget[], restores?: string | null, uncovered?: readonly CheckpointUncovered[]) => serial(() => api.restoreTargets(targets, restores, uncovered)),
     createNamedCheckpoint: (name: string, targets: readonly CheckpointTarget[], uncovered?: readonly CheckpointUncovered[]) => serial(() => api.createNamedCheckpoint(name, targets, uncovered)),
     preview: (id: string, path: string, version?: "before" | "after") => serial(() => api.preview(id, path, version)),

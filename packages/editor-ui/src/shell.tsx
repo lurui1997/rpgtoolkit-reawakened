@@ -435,7 +435,7 @@ export function Shell({ layout, tabs, tree, projectLayout, projectLayoutForPath,
         </>
       }
       panels={{
-        files: <FilesView tree={tree} onOpened={onOpened} {...(onImportBoard === undefined ? {} : { onImportBoard })} {...(onUseAsGameSoundFont === undefined ? {} : { onUseAsGameSoundFont })} />,
+        files: <FilesView tree={tree} onOpened={onOpened} {...(onImportBoard === undefined ? {} : { onImportBoard })} {...(onUseAsGameSoundFont === undefined ? {} : { onUseAsGameSoundFont })} layout={activeLayout} {...(presentations === undefined ? {} : { names: presentations })} />,
         game: <GameView fs={fs} layout={activeLayout} onOpen={onOpenPath} version={[version, tabsSnapshot.tabs.length]} openPath={openFile} collapseRequests={collapseGame} collapseAnswered={collapseGameAnswered} onCommands={setGameCommands} {...(presentations === undefined ? {} : { names: presentations })} />,
         ...(browserForShelf === undefined ? {} : { tileset: shelfOwnsInspector ? null : <TilesetBrowser key={browserKey} context={browserForShelf} /> }),
         ...(creatorTests === undefined ? {} : { tests: <TestsView controller={creatorTests} /> }),

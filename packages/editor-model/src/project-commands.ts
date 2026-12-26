@@ -183,6 +183,9 @@ export interface FilesCommandContext {
   readonly rename: () => void;
   readonly remove: () => void;
   readonly importBoardAsScene: () => void;
+  /** Whether the selected file can be given a friendly name here, or why not. */
+  readonly canEditDetails: true | string;
+  readonly editDetails: () => void;
   /** Make the selected SoundFont the owning game's default; disabled with why when it cannot be. */
   readonly canUseAsGameSoundFont: true | string;
   readonly useAsGameSoundFont: () => void;
@@ -207,11 +210,20 @@ export const FILES_COMMANDS = defineCommands<FilesCommandContext>([
   {
     id: "files.rename",
     label: "Rename Selected File…",
-    description: "Renames the selected file or folder on disk. Asks for the new name first; an existing name is refused and nothing is changed.",
+    description: "Renames the selected file or folder on disk. Asks for the new name first; an existing name is refused and nothing is changed. For a file, uses of the old name are rewritten where the editor can prove them; the rest are listed, and you can cancel.",
     category: "Edit",
     keys: "F2",
     enabled: ready,
     run: (files) => files.rename(),
+  },
+  {
+    id: "files.editDetails",
+    label: "Set Friendly Name…",
+    description: "Gives the selected file a friendly name and a short description, shown in the Game list in place of its file name. The file is not renamed and nothing that uses it changes.",
+    category: "Edit",
+    keys: "Shift+F2",
+    enabled: (files) => files.canEditDetails,
+    run: (files) => files.editDetails(),
   },
   {
     id: "files.delete",

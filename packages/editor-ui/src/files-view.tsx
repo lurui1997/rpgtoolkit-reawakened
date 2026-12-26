@@ -1,11 +1,13 @@
-import { FILES_COMMANDS, isSoundBankAssetPath, type FilesCommandContext, type ProjectTree, type TreeOpenResult, type TreeRow } from "@tk-reawakened/editor-model";
+import { FILES_COMMANDS, isSoundBankAssetPath, type AssetPresentations, type FilesCommandContext, type ProjectLayout, type ProjectTree, type TreeOpenResult, type TreeRow } from "@tk-reawakened/editor-model";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useAssetDetails } from "./asset-details-dialog.tsx";
 import { CommandButton, CommandScope, useCommandContextMenu, useEditorCommands } from "./command-scope.tsx";
 import { IconGlyph } from "./icon-action.tsx";
 import { FOLDER_KIND, navigatorKindForDocument, navigatorKindForPath } from "./navigator-kind.ts";
 import { useDocumentSnapshot } from "./use-document.ts";
 
 let viewsMade = 0;
+const WORKSPACE_ROOT: ProjectLayout = { projectFolder: "" };
 
 export interface FilesViewProps {
   readonly tree: ProjectTree;
@@ -21,6 +23,9 @@ export interface FilesViewProps {
    * returns the sentence to show, or `null` for none. Absent where the host cannot reach that document.
    */
   readonly onUseAsGameSoundFont?: (path: string) => Promise<string | null>;
+  /** Where friendly names are read and saved; `layout` says which game's. */
+  readonly names?: AssetPresentations;
+  readonly layout?: ProjectLayout;
 }
 
 /** What opening a file does, in words for a person choosing: the row's own label and the toolbar's. */
@@ -36,11 +41,11 @@ function routeNote(row: TreeRow): string {
 /**
  * The project file tree (T-03). One tab stop (a roving tabindex) that moves with the arrow keys; Right and Left open and
  * close a folder. Opening, renaming, deleting and importing a board are the Files list's declared commands (story 11.30,
- * ADR 0038): Enter, F2 and Delete, the row's right-click menu and the command palette all run them. A refusal or a host
+ * ADR 0038): Enter, F2, Shift+F2 (its friendly name) and Delete, the row's right-click menu and the command palette all run them. A refusal or a host
  * failure is shown in a live region; nothing is renamed or deleted without the tree's own checks and, for delete, the
  * user's confirmation. Creating files, refreshing and packaging are the navigator's and the File menu's commands.
  */
-export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont }: FilesViewProps) {
+export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont, names, layout = WORKSPACE_ROOT }: FilesViewProps) {
   const snapshot = useDocumentSnapshot(tree);
   const [ids] = useState(() => {
     viewsMade += 1;
@@ -54,6 +59,9 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
   const [statusMessage, setStatusMessage] = useState("");
   const focusRow = useRef(false);
   const list = useRef<HTMLDivElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  // The keyboard goes to the new name, ready to be typed over (#3187).
+  useEffect(() => { if (renaming !== null) nameField.current?.select(); }, [renaming]);
   const rows = snapshot.rows;
   const current = rows.find((row) => row.path === selected) ?? null;
   /** After a delete, the rows that take over from the deleted one, nearest first: those below it, then those above. */
@@ -131,7 +139,9 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
     const path = renaming;
     run(async () => {
       const result = await tree.rename(path, draft);
-      if (result.ok) setRenaming(null);
+      if (!result.ok) return;
+      setRenaming(null);
+      setSelected(`${path.slice(0, path.lastIndexOf("/") + 1)}${draft}`);
     });
   };
   const importBoard = (path: string): void => {
@@ -155,6 +165,11 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
     pressed.current = null;
     return row;
   };
+  const details = useAssetDetails(names, layout, {
+    note: (note) => setStatusMessage(note ?? ""),
+    returnFocus: (path) => [...(list.current?.querySelectorAll<HTMLElement>(".tkr-files-row") ?? [])].find((row) => row.dataset.path === path)?.focus(),
+  });
+  const editable = names === undefined || active === null || active.kind !== "file" ? null : names.editable(layout, active.path);
   const commands = useEditorCommands<FilesCommandContext>(FILES_COMMANDS, {
     selection: active === null ? null : { path: active.path, kind: active.kind, expanded: active.kind === "directory" && active.expanded },
     busy,
@@ -163,6 +178,8 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
     open: () => { const row = target(); if (row !== null) open(row); },
     rename: () => { const row = target(); if (row !== null) startRename(row); },
     remove: () => { const row = target(); if (row !== null) remove(row); },
+    canEditDetails: names === undefined ? "Names unavailable here" : editable ?? "Select a file",
+    editDetails: () => { const row = target(); if (row !== null && row.kind === "file") details.edit(row.path, row.name); },
     importBoardAsScene: () => { const row = target(); if (row !== null) importBoard(row.path); },
     canUseAsGameSoundFont: onUseAsGameSoundFont === undefined
       ? "This editor cannot change the game's SoundFont here"
@@ -184,7 +201,7 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
     confirmRename: commitRename,
     cancelRename: () => setRenaming(null),
   });
-  const contextMenu = useCommandContextMenu(["files.open", "files.rename", "files.delete", "files.importBoardAsScene", "files.useAsGameSoundFont"], "File actions");
+  const contextMenu = useCommandContextMenu(["files.open", "files.rename", "files.editDetails", "files.delete", "files.importBoardAsScene", "files.useAsGameSoundFont"], "File actions");
 
   const onKeyDown = (event: KeyboardEvent, row: TreeRow, index: number): void => {
     if (event.key === "Enter" || event.key === " " || event.key === "F2" || event.key === "Delete") {
@@ -229,6 +246,7 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
         <div class="tkr-files-rename-row" role="group" aria-label={`Rename ${renaming}`}>
           <label for={`${ids}-name`}>New name for {renaming}</label>
           <input
+            ref={nameField}
             id={`${ids}-name`}
             type="text"
             value={draft}
@@ -259,6 +277,7 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
                 key={row.path}
                 role="treeitem"
                 data-editor-commands="exclude"
+                data-path={row.path}
                 class={row.path === active?.path ? "tkr-files-row tkr-files-row-selected" : "tkr-files-row"}
                 tabIndex={row.path === active?.path ? 0 : -1}
                 aria-level={row.depth + 1}
@@ -287,6 +306,7 @@ export function FilesView({ tree, onOpened, onImportBoard, onUseAsGameSoundFont 
         </ul>
       )}
       {snapshot.message === null ? null : <p class="tkr-files-message" role="alert">{snapshot.message}</p>}
+      {details.dialog}
     </CommandScope>
   );
 }
