@@ -290,7 +290,7 @@ export function GameView({ fs, layout, onOpen, version, openPath = null, collaps
                         </button>
                       )}
                       {isCurrent && names !== undefined && canEditDetails === true ? (
-                        <CommandButton command="game.editDetails" class="tkr-game-row-action" aria-label={`Edit friendly name, ${name}`}>
+                        <CommandButton command="game.editDetails" class="tkr-game-row-action" aria-label="Edit friendly name">
                           <IconGlyph icon="draw" />
                         </CommandButton>
                       ) : null}
