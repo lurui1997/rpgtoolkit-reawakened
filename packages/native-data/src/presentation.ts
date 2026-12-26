@@ -40,7 +40,7 @@ export function normalizePresentation(input: Presentation | null | undefined): P
 }
 
 /** One value inside a flow mapping, double-quoted when plain text would split or break the line. */
-function flowValue(value: string, like: Scalar | null): string {
+export function flowValue(value: string, like: Scalar | null): string {
   const quoted = like !== null && (like.type === "QUOTE_DOUBLE" || like.type === "QUOTE_SINGLE");
   // JSON is valid YAML double-quoted text, and unlike the YAML printer it never folds onto a second line.
   if (/[\r\n]/.test(value) || (!quoted && /[,[\]{}]/.test(value))) return JSON.stringify(value);

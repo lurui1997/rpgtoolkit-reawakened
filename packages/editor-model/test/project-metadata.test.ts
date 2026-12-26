@@ -49,3 +49,15 @@ test("a damaged or doubled project document is reported and never overwritten", 
     }
   }
 });
+
+test("a file that is not text, or a write that fails, is reported", async () => {
+  const bad = createMemoryPlatformServices({ files: { "Game/Quest/project.tkrproj": new Uint8Array([0xff, 0xfe, 0x00]) } });
+  equal((await loadProjectMetadata(bad.fs, "memory-project", layout)).status, "unreadable");
+
+  const { fs } = host({ "Game/Quest/project.tkrproj": "contract: project\nversion: 1.0.0-pre.1\n" });
+  const expected: (Uint8Array | undefined)[] = [];
+  const failing = { listProject: fs.listProject.bind(fs), readProject: fs.readProject.bind(fs), writeProject: async (_project: string, _path: string, _bytes: Uint8Array, was?: Uint8Array) => { expected.push(was); return { ok: false as const, error: { code: "io" as const, message: "disk full" } }; } };
+  const result = await updateProjectMetadata(failing, "memory-project", layout, name("Prg/a.prg", "Greet"));
+  ok(!result.ok && result.message.includes("disk full"));
+  equal(utf8Decode(expected[0]!), "contract: project\nversion: 1.0.0-pre.1\n", "the write is guarded by the bytes that were read");
+});

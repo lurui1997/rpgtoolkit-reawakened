@@ -10,7 +10,7 @@ import { isMap, isNode, isScalar, isSeq, LineCounter, parseDocument, visit, type
 import { readDocument } from "./document.ts";
 import { foldId } from "./fold.ts";
 import { validatePluginData } from "./plugin-data.ts";
-import { normalizePresentation, pairOf, planPresentation, presentationEntry, presentationProblems, type Presentation } from "./presentation.ts";
+import { flowValue, normalizePresentation, pairOf, planPresentation, presentationEntry, presentationProblems, type Presentation } from "./presentation.ts";
 import { classifyExtension, extensionOf } from "./registry.ts";
 import { applySplices, rangeOf, scalarText, type Splice } from "./splice.ts";
 import { parseVersion } from "./version.ts";
@@ -183,8 +183,10 @@ export function readProject(text: string): ProjectReadResult {
   for (const [entry, at] of closedList(raw.resourcePresentation, "resourcePresentation", ["asset", "presentation"], errors)) {
     const asset = checkAsset(entry.asset, `${at}.asset`, named, errors);
     if (asset !== null && classifyExtension(extensionOf(asset)) === "native-registered") errors.push(problem(`${at}.asset`, "is a native document, which holds its own name"));
+    const before = errors.length;
     checkPresentation(entry.presentation, `${at}.presentation`, errors);
-    const value = isRecord(entry.presentation) ? normalizePresentation(entry.presentation as Presentation) : null;
+    if (errors.length > before) continue;
+    const value = normalizePresentation(entry.presentation as Presentation);
     if (value === null) errors.push(problem(`${at}.presentation`, "needs a friendly name or a description"));
     else if (asset !== null) resources.push({ asset, presentation: value });
   }
@@ -261,7 +263,8 @@ function rootOffset(text: string, root: YAMLMap, key: string): Splice {
   // Stay above the comment lines that describe the later key.
   while (later !== undefined && at > 0) {
     const previous = lineStartOf(text, at - 1);
-    if (!/^[ \t]*#/.test(text.slice(previous, at))) break;
+    // Only column 0: an indented `#` line can be the text of a block scalar, not a comment.
+    if (text[previous] !== "#") break;
     at = previous;
   }
   return { start: at, end: at, text: at > 0 && text[at - 1] !== "\n" ? newlineOf(text) : "" };
@@ -296,7 +299,7 @@ function insertRecord(text: string, key: ListKey, lines: readonly string[], sort
     const [start, end] = rangeOf(list);
     if (text.slice(colon + 1, start).trim() !== "") return refused(key, "is written in a way that cannot be edited in place");
     const rest = text.slice(end, afterNode(text, list)).trim();
-    if (rest !== "") return refused(key, "has a comment beside its empty list; edit the file as text");
+    if (rest !== "" || text.slice(start, end).includes("#")) return refused(key, "has a comment at its empty list; edit the file as text");
     return { ok: true, text: applySplices(text, [{ start: colon + 1, end: afterNode(text, list), text: `${newline}${itemText(lines, `${indent}  `, newline)}` }]) };
   }
   const bulletStart = (item: Node): number => lineStartOf(text, rangeOf(item)[0]);
@@ -306,7 +309,12 @@ function insertRecord(text: string, key: ListKey, lines: readonly string[], sort
     const value = isMap(item) ? item.get(keyOf) : undefined;
     return typeof value === "string" && (keyOf === "asset" ? foldId(value) : value) > sortKey;
   }) as Node | undefined;
-  const offset = after === undefined ? afterNode(text, list.items[list.items.length - 1] as Node) : bulletStart(after);
+  let offset = after === undefined ? afterNode(text, list.items[list.items.length - 1] as Node) : bulletStart(after);
+  while (after !== undefined && offset > 0) {
+    const previous = lineStartOf(text, offset - 1);
+    if (!text.startsWith(`${indent}#`, previous)) break;
+    offset = previous;
+  }
   const lead = offset > 0 && text[offset - 1] !== "\n" ? newline : "";
   return { ok: true, text: applySplices(text, [{ start: offset, end: offset, text: `${lead}${itemText(lines, indent, newline)}` }]) };
 }
@@ -333,15 +341,54 @@ function removeRecord(text: string, key: ListKey, index: number): ProjectEditRes
   return { ok: true, text: applySplices(text, [{ start, end: afterNode(text, target.value as Node), text: "" }]) };
 }
 
-/** Run one edit on a readable document and refuse a result the reader would not accept. */
-function edit(text: string, run: (project: ProjectDocument) => ProjectEditResult): ProjectEditResult {
+type Raw = Record<string, any>;
+type Planned = ProjectEditResult & { readonly expect?: (raw: Raw) => void };
+
+/** A copy with nothing shared, so a change to one place in it is a change to that place only. */
+function unshared(value: unknown, within: Set<unknown> = new Set()): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  if (within.has(value)) return "(recursive)";
+  within.add(value);
+  const copy = Array.isArray(value)
+    ? value.map((entry) => unshared(entry, within))
+    : Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, unshared(entry, within)]));
+  within.delete(value);
+  return copy;
+}
+
+/** What a document says, with key order, record order and empty sections set aside. */
+function meaning(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(meaning).sort().join(",")}]`;
+  if (!isRecord(value)) return typeof value === "number" ? `#${value}` : JSON.stringify(value) ?? "?";
+  const entries = Object.entries(value).flatMap(([key, entry]) => {
+    const written = meaning(entry);
+    return written === "[]" || written === "{}" ? [] : [`${JSON.stringify(key)}:${written}`];
+  });
+  return `{${entries.sort().join(",")}}`;
+}
+
+const rawOf = (text: string): Raw => unshared(parseDocument(text, { version: "1.2", schema: "core" }).toJS()) as Raw;
+
+/**
+ * Run one edit on a readable document. The result must read, and must say exactly what the old text
+ * said with the asked change made: a splice that would alter anything else is refused.
+ */
+function edit(text: string, run: (project: ProjectDocument) => Planned): ProjectEditResult {
   const before = readProject(text);
   if (!before.ok) return before;
   const result = run(before.project);
-  if (!result.ok || result.text === text) return result;
+  if (!result.ok) return result;
+  if (result.text === text) return { ok: true, text };
   const after = readProject(result.text);
-  return after.ok ? result : { ok: false, problems: after.problems.map((found) => ({ ...found, message: `the edit would leave a document the reader refuses: ${found.message}` })) };
+  const wanted = rawOf(text);
+  result.expect?.(wanted);
+  return after.ok && meaning(rawOf(result.text)) === meaning(wanted)
+    ? { ok: true, text: result.text }
+    : refused("(document)", "this cannot be changed in place without altering something else in the file; edit the file as text");
 }
+
+/** A planned splice and what it is meant to do to the document's content. */
+const expecting = (result: ProjectEditResult, expect: (raw: Raw) => void): Planned => (result.ok ? { ...result, expect } : result);
 
 const samePresentation = (left: Presentation | null, right: Presentation | null): boolean =>
   left?.friendlyName === right?.friendlyName && left?.description === right?.description;
@@ -355,7 +402,11 @@ function changePresentation(text: string, target: readonly (string | number)[], 
 export function setProjectPresentation(text: string, next: Presentation | null): ProjectEditResult {
   return edit(text, (project) => {
     const wanted = normalizePresentation(next);
-    return samePresentation(project.presentation ?? null, wanted) ? { ok: true, text } : changePresentation(text, [], wanted, LEAD);
+    if (samePresentation(project.presentation ?? null, wanted)) return { ok: true, text };
+    return expecting(changePresentation(text, [], wanted, LEAD), (raw) => {
+      if (wanted === null) delete raw.presentation;
+      else raw.presentation = wanted;
+    });
   });
 }
 
@@ -365,9 +416,11 @@ export function setResourcePresentation(text: string, asset: string, next: Prese
     const wanted = normalizePresentation(next);
     const index = project.resources.findIndex((entry) => foldId(entry.asset) === foldId(asset));
     if (samePresentation(project.resources[index]?.presentation ?? null, wanted)) return { ok: true, text };
-    if (wanted === null) return removeRecord(text, "resourcePresentation", index);
-    if (index >= 0) return changePresentation(text, ["resourcePresentation", index], wanted, ["asset"]);
-    return insertRecord(text, "resourcePresentation", [`asset: ${scalarText(asset, null)}`, presentationEntry(wanted)], foldId(asset), "asset");
+    if (wanted === null) return expecting(removeRecord(text, "resourcePresentation", index), (raw) => { raw.resourcePresentation.splice(index, 1); });
+    if (index >= 0) return expecting(changePresentation(text, ["resourcePresentation", index], wanted, ["asset"]), (raw) => { raw.resourcePresentation[index].presentation = wanted; });
+    return expecting(insertRecord(text, "resourcePresentation", [`asset: ${scalarText(asset, null)}`, presentationEntry(wanted)], foldId(asset), "asset"), (raw) => {
+      (raw.resourcePresentation ??= []).push({ asset, presentation: wanted });
+    });
   });
 }
 
@@ -388,7 +441,10 @@ export function addProjectGroup(text: string, category: ProjectCategory, name: s
     const line = oneLine(name);
     if (line === "") return refused("organization.groups", "a group needs a name");
     id = projectGroupId(line, new Set(project.groups.map((group) => group.id)));
-    return insertRecord(text, "groups", [`id: ${scalarText(id, null)}`, `category: ${category}`, `name: ${scalarText(line, null)}`], id, "id");
+    const group = { id, category, name: line };
+    return expecting(insertRecord(text, "groups", [`id: ${scalarText(id, null)}`, `category: ${category}`, `name: ${scalarText(line, null)}`], id, "id"), (raw) => {
+      ((raw.organization ??= {}).groups ??= []).push(group);
+    });
   });
   return result.ok && id !== undefined ? { ...result, id } : result;
 }
@@ -404,7 +460,8 @@ function replaceScalar(text: string, key: ListKey, index: number, field: string,
   }
   const [start, end] = rangeOf(scalar);
   if (text.slice(start, end).includes("\n")) return refused(`${key}[${index}].${field}`, "spans more than one line; edit the file as text");
-  return { ok: true, text: applySplices(text, [{ start, end, text: scalarText(value, scalar) }]) };
+  const written = (item as YAMLMap).flow === true ? flowValue(value, scalar) : scalarText(value, scalar);
+  return { ok: true, text: applySplices(text, [{ start, end, text: written }]) };
 }
 
 /** Rename a group. Its id stays. */
@@ -414,7 +471,8 @@ export function renameProjectGroup(text: string, id: string, name: string): Proj
     const line = oneLine(name);
     if (index < 0) return refused("organization.groups", "there is no such group");
     if (line === "") return refused(`organization.groups[${index}].name`, "a group needs a name");
-    return project.groups[index]!.name === line ? { ok: true, text } : replaceScalar(text, "groups", index, "name", line);
+    if (project.groups[index]!.name === line) return { ok: true, text };
+    return expecting(replaceScalar(text, "groups", index, "name", line), (raw) => { raw.organization.groups[index].name = line; });
   });
 }
 
@@ -422,12 +480,17 @@ export function renameProjectGroup(text: string, id: string, name: string): Proj
 export function setProjectMembership(text: string, asset: string, group: string | null): ProjectEditResult {
   return edit(text, (project) => {
     const index = project.membership.findIndex((entry) => foldId(entry.asset) === foldId(asset));
-    if (group === null) return index < 0 ? { ok: true, text } : removeRecord(text, "membership", index);
+    if (group === null) return index < 0 ? { ok: true, text } : expecting(removeRecord(text, "membership", index), (raw) => { raw.organization.membership.splice(index, 1); });
     const home = project.groups.find((candidate) => candidate.id === group);
     if (home === undefined) return refused("organization.membership", "there is no such group");
     if (!isInProjectCategory(asset, home.category)) return refused("organization.membership", `\`${asset}\` is not under ${PROJECT_CATEGORY_FOLDERS[home.category]}/, so it cannot join a group of that category`);
-    if (index >= 0) return project.membership[index]!.group === group ? { ok: true, text } : replaceScalar(text, "membership", index, "group", group);
-    return insertRecord(text, "membership", [`asset: ${scalarText(asset, null)}`, `group: ${scalarText(group, null)}`], foldId(asset), "asset");
+    if (index >= 0) {
+      if (project.membership[index]!.group === group) return { ok: true, text };
+      return expecting(replaceScalar(text, "membership", index, "group", group), (raw) => { raw.organization.membership[index].group = group; });
+    }
+    return expecting(insertRecord(text, "membership", [`asset: ${scalarText(asset, null)}`, `group: ${scalarText(group, null)}`], foldId(asset), "asset"), (raw) => {
+      ((raw.organization ??= {}).membership ??= []).push({ asset, group });
+    });
   });
 }
 
@@ -443,6 +506,9 @@ export function removeProjectGroup(text: string, id: string): ProjectEditResult 
       if (!removed.ok) return removed;
       edited = removed.text;
     }
-    return removeRecord(edited, "groups", index);
+    return expecting(removeRecord(edited, "groups", index), (raw) => {
+      raw.organization.groups.splice(index, 1);
+      if (raw.organization.membership !== undefined) raw.organization.membership = raw.organization.membership.filter((entry: Raw) => entry.group !== id);
+    });
   });
 }
