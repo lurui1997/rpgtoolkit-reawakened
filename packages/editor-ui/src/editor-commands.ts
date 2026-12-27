@@ -32,9 +32,9 @@ function nameOf(element: HTMLElement): string {
  *
  * Declared commands (ADR 0038 amendment, story 11.31) come from the `CommandScope` elements of the focused editor, or
  * from a focused scope outside any editor tab, such as the history panel. Editors still have drop-downs, checkboxes,
- * radio and colour inputs, expanders and form submit buttons that no command draws, so the focused editor's other
- * accessible controls are also adapted to commands that focus or click them (#2936); a control drawn from a declared
- * command is skipped, so nothing is listed twice. Data cells and asset choices are not commands. A field
+ * radio and colour inputs, expanders, form submit buttons and menu openers that no command draws, so the focused editor's
+ * other accessible controls are also adapted to commands that focus or click them (#2936); a control drawn from a
+ * declared command is skipped, so nothing is listed twice. Data cells and asset choices are not commands. A field
  * command reveals/focuses its native picker.
  * docs/editor-features.md#focused-editor-actions
  */

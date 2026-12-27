@@ -88,7 +88,7 @@ The visual events pane is the worked example: `packages/editor-model/src/visual-
 
 * **Browser and PWA:** the workbench lists the focused scope's commands in the palette and the application menu. A focused panel outside the editor tabs, such as History, counts as focused.
 * **VS Code:** buttons and keys work inside the webview through the same scope. The webview does not yet contribute its commands to VS Code's own palette; when it does, it uses the same ids (ADR 0038 decision 5).
-* **Controls no command draws:** the palette still adapts the focused editor's visible drop-downs, checkboxes, radio and colour inputs, expanders and form submit buttons (#2936). Controls drawn from a command are skipped, so nothing is listed twice.
+* **Controls no command draws:** the palette still adapts the focused editor's visible drop-downs, checkboxes, radio and colour inputs, expanders, and any button that no command draws, such as a form's submit button or a menu's opener (#2936). Controls drawn from a command are skipped, so nothing is listed twice.
 
 ## The check
 

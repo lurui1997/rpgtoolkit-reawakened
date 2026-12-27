@@ -696,9 +696,12 @@ export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, 
   };
   const cardKeyAt = (from: number): string => keys[regions.findIndex((region) => region.from === from)]!;
   const active = placed.find((item) => cardKeyAt(item.from) === chosen) ?? placed[0];
-  const select = (key: string): void => {
+  // Entering a card never moves the screen layout's choice: that would remove its X and Y boxes before the focus has left
+  // them, and the number being typed would be held out of sight.
+  const choosePlaced = (item: PlacedVisualEvent): void => {
+    const key = cardKeyAt(item.from);
     setSelected(key);
-    if (placed.some((item) => cardKeyAt(item.from) === key)) setChosen(key);
+    setChosen(key);
   };
   const supported = (index: number): boolean => {
     const region = regions[index];
@@ -752,7 +755,7 @@ export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, 
       <div {...fields.events}>
         {regions.map((region, index) => {
           const key = blockKey(index)!;
-          const selection = { selected: selected === key, select: () => select(key) };
+          const selection = { selected: selected === key, select: () => setSelected(key) };
           const context = contextAt(index);
           if (region.type === "opaque") return <OpaqueBlock key={key} region={region} context={context} selection={selection} />;
           const common = { cardKey: key, fields, readOnly, context, selection };
@@ -760,7 +763,7 @@ export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, 
           if (region.type === "condition") return <ConditionCardView key={key} {...common} card={region} />;
           return <EventCardView key={key} {...common} card={region} template={TEMPLATES.get(region.templateId)!} fileFor={fileFor} />;
         })}
-        {active === undefined ? null : <LayoutCanvas placed={placed} active={active} onSelect={(item) => select(cardKeyAt(item.from))} cardKeyAt={cardKeyAt}
+        {active === undefined ? null : <LayoutCanvas placed={placed} active={active} onSelect={choosePlaced} cardKeyAt={cardKeyAt}
           fields={fields} readOnly={readOnly} dispatch={dispatch} resetKey={source} />}
       </div>
     </CommandScope>

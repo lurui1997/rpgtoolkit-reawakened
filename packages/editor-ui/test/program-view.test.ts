@@ -1973,7 +1973,9 @@ test("#3748 the palette lists the visual events commands once, and card commands
     await run("Visual events: Remove card");
     equal(textOf(s), 'giveitem("a.itm")\n');
     equal(command("Visual events: Remove card").disabledReason, "Select a command card in Visual events first.");
-    ok(registry.getCommands().every((c) => !/Remove Give item|Move up$|Add Show message$/.test(c.label) || c.label.startsWith("Visual events: ")), "no control is listed twice");
+    deepEqual(registry.getCommands().filter((c) => c.id.startsWith("editor.action.")).map((c) => c.label),
+      ["Program: Change Category…", "Program: Change Command…", "Program: Change Insert…"],
+      "only the drop-downs, which no command draws, are adapted from the pane");
   } finally { stop(); }
 });
 
@@ -2020,5 +2022,21 @@ test("#3748 adding, opening code and choosing a file run from the palette", asyn
     await run("Visual events: Choose file for card");
     equal(requests.length, 1);
     match(textOf(s), /giveitem\("key\.itm"\)/);
+  } finally { stop(); }
+});
+
+test("#3748 entering a card leaves the screen layout's boxes, and what is being typed in them, where they are", async () => {
+  const s = await setup({ content: 'text(2, 3, "A")\ntext(9, 9, "B")\n' });
+  const { stop, card } = await visualPalette(s);
+  try {
+    const box = labelled(s.el, "Placed X");
+    await act(() => { box.focus(); box.value = "7"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    // A press selects before the focus moves, which is when removing the box would strand its text.
+    await act(() => { card(1).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true })); });
+    equal(card(1).getAttribute("aria-current"), "true");
+    ok(labelled(s.el, "Placed X") === box, "the box being typed in is still there");
+    await act(() => card(1).querySelector<HTMLInputElement>("input")!.focus());
+    await settled();
+    equal(textOf(s), 'text(7, 3, "A")\ntext(9, 9, "B")\n');
   } finally { stop(); }
 });
