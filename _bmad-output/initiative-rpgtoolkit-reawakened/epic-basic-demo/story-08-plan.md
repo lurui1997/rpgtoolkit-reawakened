@@ -2,7 +2,7 @@
 type: feature
 title: "Implement the phone as the actual game menu"
 ticket: 8
-status: draft
+status: in-review
 risk: high
 ---
 
@@ -28,7 +28,7 @@ The entry's exact `after` list is authoritative. Rebaseline providers before sta
 
 ## Verification approach
 
-Use focused tests of the changed behaviour and callers, authored data from the contract, and paced real-host proofs for changed UI. Every new test stays under the one-second rule or records the required exception. For high-risk file/state changes, independent review and failure-path host proof are the additional gate. No test or host proof has run for this unimplemented story.
+Use focused tests of the changed behaviour and callers, authored data from the contract, and paced real-host proofs for changed UI. Every new test stays under the one-second rule or records the required exception. For high-risk file/state changes, independent review and failure-path host proof are the additional gate. The focused proof is `tools/editor-vscode-test/test/starter-phone.test.ts`; the older story tests now save, load and change equipment through the phone.
 
 ## Design authority
 

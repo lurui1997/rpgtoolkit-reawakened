@@ -1,7 +1,12 @@
 // All RPGCode programs for BASIC DEMO! (stories 33.2, 33.9, and 33.10).
 // Every line is strictly ASCII (<= 126) so Windows-1252 storage is byte-exact.
 
+import { readFileSync } from "node:fs";
+
 const lines = (...rows) => `${rows.join("\r\n")}\r\n`;
+
+/** Rowan's phone, the Demo's game menu (story 33.8), kept as a program file of its own beside this one. */
+export const GAME_MENU = readFileSync(new URL("./game-menu.prg", import.meta.url), "utf8").replace(/\r?\n/g, "\r\n");
 
 /** Runs every time the home board is entered; the opening itself plays once (`demo_opening_done`). */
 export const HOME_ENTER = lines(

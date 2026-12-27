@@ -32,6 +32,7 @@ import {
   type NewProjectSettings,
 } from "@tk-reawakened/editor-model";
 import { startGameSession, type GameSession, type SaveLoadBlobHost } from "@tk-reawakened/runner-harness";
+import { equipAtThePhone, loadAtThePhone, saveAtThePhone } from "./demo-phone.ts";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PACK = join(repoRoot, "content", "basic-demo", "opening", "files");
@@ -271,21 +272,6 @@ function assertPipInPartyOnly(session: GameSession): void {
     [sprites.selectedPlayer], "no second player at the board entrance");
 }
 
-async function openMenu(session: GameSession): Promise<void> {
-  for (let press = 0; press < 10 && session.menuScreens() > 0; press += 1) {
-    session.press("ESC", "Escape");
-    await session.advance(10);
-  }
-  for (let press = 0; press < 10 && session.menuScreens() === 0; press += 1) {
-    session.press("ENTER", "Enter");
-    await session.advance(15);
-  }
-  while (session.menuScreens() > 1) {
-    session.press("ESC", "Escape");
-    await session.advance(15);
-  }
-}
-
 async function closeShop(session: GameSession): Promise<void> {
   for (let i = 0; i < 6 && session.menuScreens() === 0; i += 1) {
     await session.advance(10);
@@ -295,59 +281,6 @@ async function closeShop(session: GameSession): Promise<void> {
     await session.advance(15);
   }
   equal(session.menuScreens(), 0, "shop closed cleanly");
-}
-
-async function saveAtTheMenu(session: GameSession, name: string): Promise<void> {
-  await openMenu(session);
-  for (let down = 0; down < 3; down += 1) {
-    session.press("ArrowDown", "ArrowDown");
-    await session.advance(12);
-  }
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  session.press("ENTER", "Enter", name);
-  await session.advance(25);
-  session.press("ESC", "Escape");
-  await session.advance(15);
-}
-
-async function loadAtTheMenu(session: GameSession): Promise<void> {
-  await openMenu(session);
-  for (let down = 0; down < 4; down += 1) {
-    session.press("ArrowDown", "ArrowDown");
-    await session.advance(12);
-  }
-  session.press("ENTER", "Enter");
-  await session.advance(20);
-  session.press("ENTER", "Enter");
-  await session.advance(40);
-}
-
-async function equipSlotAtMenu(session: GameSession, slotIndex: number): Promise<void> {
-  await openMenu(session);
-  // Equip is row 1
-  session.press("ArrowDown", "ArrowDown");
-  await session.advance(12);
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  // Choose actor 0 (Rowan)
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  for (let i = 0; i < slotIndex; i += 1) {
-    session.press("ArrowDown", "ArrowDown");
-    await session.advance(10);
-  }
-  // Open slot candidates and pick the first item
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  session.press("ENTER", "Enter");
-  await session.advance(20);
-  for (let press = 0; press < 4 && session.menuScreens() > 0; press += 1) {
-    session.press("ESC", "Escape");
-    await session.advance(12);
-  }
 }
 
 type BattleTurnState =
@@ -536,8 +469,8 @@ test("Story 33.9: Hometown, Destiny, Corner Shop + CallShop, Woodland 3-herb que
   equal(itemCount(first, "item/herb-redcap.itm"), 1);
   equal(itemCount(first, "item/herb-sunbell.itm"), 1);
   equal(itemCount(first, "item/pendant-potential.itm"), 1);
-  // Equip Pendant of Potential in the neck slot (slot row 1 in Equip submenu: head=0, neck=1).
-  await equipSlotAtMenu(first, 1);
+  // Equip Pendant of Potential in the neck slot through the phone.
+  await equipAtThePhone(first, "neck", "Pendant of Slightly More Potential");
   ok(
     first.state().inventory.equipment.some((entry) => entry.slot === "neck"),
     "Pendant of Potential equipped in neck slot",
@@ -558,10 +491,10 @@ test("Story 33.9: Hometown, Destiny, Corner Shop + CallShop, Woodland 3-herb que
   equal(itemCount(first, "item/health-potion.itm"), potionsBeforeQuest + 2, "rewarded 2 free Health Potions");
 
   // Save, load in a fresh session, revisit Woodland and Shop, and prove zero duplication.
-  await saveAtTheMenu(first, "adv1");
+  await saveAtThePhone(first);
   const second = await boot(host, mainPath, first.blobs);
   await skipOpening(second);
-  await loadAtTheMenu(second);
+  await loadAtThePhone(second, "phone-1");
   equal(second.board(), "boards/shop.brd", "loaded directly back into Shop");
   // Talking to Shopkeeper again does not grant a second herb reward.
   await activateSprite(second, "shopkeeper.itm", { dx: 0, dy: 32, faceKey: "ArrowUp" });
@@ -814,7 +747,7 @@ test("Story 33.10: losing all party HP runs game-over.prg explicitly without sil
   const { host, mainPath } = await createDemo();
   const session = await boot(host, mainPath);
   await skipOpening(session);
-  await saveAtTheMenu(session, "prebattle");
+  await saveAtThePhone(session);
 
   // Drop Rowan to 1 HP before entering battle so a single enemy strike triggers party defeat -> game-over.prg.
   const rowan = actorByName(session, "Rowan");
@@ -845,7 +778,7 @@ test("Story 33.10: losing all party HP runs game-over.prg explicitly without sil
   equal(music?.file, "media/music/demo-game-over.mid", "the defeat screen plays the game over cue (#5197)");
   equal(music?.state, "playing");
   equal(music?.voices[0]?.loop, false, "the game over cue plays once");
-  deepEqual((await session.blobs.list?.("saves", session.gameId)) ?? [], ["saved/prebattle.sav"], "defeat does not silently overwrite saves");
+  deepEqual((await session.blobs.list?.("saves", session.gameId)) ?? [], ["saved/phone-1.sav"], "defeat does not silently overwrite saves");
 
   // Activate Restart Game (second uiItem: ArrowDown + Enter) and confirm game restarts cleanly from opening.
   session.press("DOWN", "ArrowDown");

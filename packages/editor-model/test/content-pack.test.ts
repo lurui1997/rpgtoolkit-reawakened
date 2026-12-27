@@ -519,7 +519,7 @@ test("the editor ships exactly the committed content: every embedded file is its
   }
   const catalog = JSON.parse(readFileSync(join(repoRoot, "content", "catalog.json"), "utf8")) as { packs: { id: string; version: string }[] };
   deepEqual(catalog.packs.map((entry) => entry.id), BUNDLED_CATALOG.packs.map((pack) => pack.manifest.id));
-  equal(BUNDLED_CATALOG.release, "basic-demo-0.8.0");
+  equal(BUNDLED_CATALOG.release, "basic-demo-0.9.0");
   ok(utf8Decode(OPENING.read(`Notices/${OPENING.manifest.id}.md`) ?? new Uint8Array()).includes("Permission is hereby granted"), "the notice carries the full MIT text");
   deepEqual(Buffer.from(decodeBase64("aGVsbG8gd29ybGQ=")), Buffer.from("hello world"));
   deepEqual(Buffer.from(decodeBase64("")), Buffer.from(""));
@@ -547,7 +547,7 @@ test("the Demo item is exclusive with the plain items it replaces, and the wizar
   if (demo === undefined) return;
   deepEqual([...(demo.excludes ?? [])], ["start-program", "start-board", "start-character"]);
   match(demo.writes, new RegExp(`^${OPENING.manifest.files.length} files \\((?:\\d+ KB|[\\d.]+ MB)\\) in Bitmap`));
-  match(demo.writes, /first board home\.brd, first character rowan\.tem, no start-up program, game-over program game-over\.prg, the built-in menu and battle, random battles disabled/);
+  match(demo.writes, /first board home\.brd, first character rowan\.tem, no start-up program, game-over program game-over\.prg, the built-in menu and battle, packages stock_battle, stock_menu, game_menu, random battles disabled/);
   match(demo.provenance, /CC0-1\.0 and MIT/);
   match(demo.provenance, /Draft content: some art is a placeholder study and some source terms are not verified/);
   equal(validateNewProject({ gameName: "Demo", mainFile: "Demo.gam", starters: ["basic-demo", "start-board"] }).length, 1);
@@ -634,7 +634,7 @@ test("the contents summary before writing is the plan's own numbers, and the pla
   ok(checked.ok);
   const contribution = contentContribution(planned.plan, checked.files);
   deepEqual(contribution.files.map((file) => file.path), planned.plan.files.map((file) => file.path));
-  deepEqual(contribution.main, { initBoard: "home.brd", initChar: "rowan.tem", startupPrg: "", menuPlugin: "tk3menu.dll", fightPlugin: "tk3fight.dll", gameOverPrg: "game-over.prg", fightingDisabled: 1 });
+  deepEqual(contribution.main, { initBoard: "home.brd", initChar: "rowan.tem", startupPrg: "", menuPlugin: "tk3menu.dll", fightPlugin: "tk3fight.dll", gameOverPrg: "game-over.prg", fightingDisabled: 1, packagePlugins: ["stock_battle", "stock_menu", "game_menu"] });
   const project = planNewProject({ gameName: "Demo", mainFile: "Demo.gam", starters: ["basic-demo"] });
   ok(project.ok);
   if (project.ok) deepEqual(project.plan.files.at(-1)?.role, "main", "the main file is still written last");

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- BASIC DEMO's menu is now Rowan's phone: messages, quests, party, items, equipment, save and load, and settings in one editable program, `Prg/game-menu.prg` (#4386; [phone menu](docs/design/basic-demo/phone-contract.md)). Projects already created from the Demo keep the stock menu.
 - A game can replace the menu with its own screens: add the `game_menu` package after `stock_menu` in the package list and write `Prg/game-menu.prg`. Saving from inside those screens and loading later returns to them (#5438; [project menu](docs/spec/engine/plugins-and-battle.md#e-80-project-menu)).
 - In the desktop editor, a menu choice made just as a project opens now runs. Before, the View toggles, Help pages and Command Shortcuts could ignore it (#5419).
 - When New Project fails, a screen reader now gets the message once, with the keyboard on it (#5420).

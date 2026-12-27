@@ -38,6 +38,7 @@ import {
   ENC_WOODLAND_2,
   ENC_WOODLAND_2_WIN,
   ENC_WOODLAND_RUN,
+  GAME_MENU,
   GAME_OVER,
   HERB_MOONLEAF,
   HERB_REDCAP,
@@ -64,7 +65,7 @@ export const PACK_DIRECTORY = process.env.TKR_CONTENT_PACK_DIR
 const ART = join(repoRoot, "media", "basic-demo");
 
 export const PACK_ID = "basic-demo-opening";
-export const PACK_VERSION = "2.0.0";
+export const PACK_VERSION = "2.1.0";
 const HOME_MUSIC = "home.mid";
 const LIBRARY_AUDIO = join(repoRoot, "content", "library", "starter-audio");
 const LIBRARY_CUE = "Media/music/interior.mid";
@@ -147,6 +148,7 @@ const PROGRAM_ENTRIES = [
   ["Prg/boss-darren-run.prg", BOSS_DARREN_RUN, "Darren boss escape handler."],
   ["Prg/display-case.prg", DISPLAY_CASE, "School display case interaction and Scope Creep ending."],
   ["Prg/special-thunderstorm.prg", SPECIAL_THUNDERSTORM, "Rowan's Budget Storm multi-target special program."],
+  ["Prg/game-menu.prg", GAME_MENU, "Rowan's phone: the game menu with messages, quests, party, items, equipment, saves and settings."],
   ["Prg/game-over.prg", GAME_OVER, "Defeat screen with unsaved-progress warning and Load Save / Restart."],
 ];
 
@@ -379,6 +381,8 @@ export function buildOpening() {
       fightPlugin: "tk3fight.dll",
       gameOverPrg: "game-over.prg",
       fightingDisabled: 1,
+      // game_menu comes after stock_menu, so its main, items, equipment and abilities screens are the phone.
+      packagePlugins: ["stock_battle", "stock_menu", "game_menu"],
     },
     state: STATE,
   };
