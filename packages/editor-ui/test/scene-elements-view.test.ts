@@ -7,13 +7,14 @@ import type { Presentation, Scene, SceneElementHandle } from "@tk-reawakened/edi
 import { createTerrainSceneAssets } from "../src/terrain-assets.ts";
 
 let mountTerrainScene: typeof import("@tk-reawakened/editor-ui").mountTerrainScene;
+let commandScopeRegistry: typeof import("@tk-reawakened/editor-ui").commandScopeRegistry;
 let act: (callback: () => void | Promise<void>) => Promise<void> | void;
 let unmount: (() => void) | null = null;
 
 before(async () => {
   GlobalRegistrator.register();
   ({ act } = await import("preact/test-utils"));
-  ({ mountTerrainScene } = await import("@tk-reawakened/editor-ui"));
+  ({ mountTerrainScene, commandScopeRegistry } = await import("@tk-reawakened/editor-ui"));
 });
 after(() => GlobalRegistrator.unregister());
 afterEach(async () => { await act(() => { unmount?.(); unmount = null; }); document.body.replaceChildren(); });
@@ -140,6 +141,16 @@ test("the selection follows its element when another program moves it", async ()
   match(details(el).textContent!, /Porch lamp/);
 });
 
+test("undoing the first name, which takes the new id away again, keeps the element selected", async () => {
+  const { el, change } = await show();
+  const named = { ...scene, items: [{ ...scene.items![0]!, id: "item-1", presentation: { friendlyName: "Old chest" } }] } as Scene;
+  await change(named);
+  await act(async () => { row(el, "items:0").focus(); });
+  await change(scene);
+  equal(row(el, "items:0").getAttribute("aria-current"), "true");
+  match(details(el).textContent!, /chest\.itm/);
+});
+
 test("a host that cannot name elements shows no list", async () => {
   const { el } = await show(null, false);
   equal(el.querySelector('[aria-label="Scene elements"]'), null);
@@ -147,8 +158,10 @@ test("a host that cannot name elements shows no list", async () => {
 
 test("with nothing selected the name command says why", async () => {
   const { el, calls } = await show();
-  const save = el.querySelector("h2")!;
-  await press(save, "F2", true);
+  const heading = el.querySelector("h2")!;
+  const command = commandScopeRegistry(el.querySelector(".tkr-scene-element-scope")!)!.getCommand("sceneElement.editDetails")!;
+  equal(command.disabled === true && command.disabledReason, "Select a placement, region or interaction first");
+  await press(heading, "F2", true);
   equal(el.querySelector("dialog"), null);
   equal(calls.named.length, 0);
   ok(details(el) === null);

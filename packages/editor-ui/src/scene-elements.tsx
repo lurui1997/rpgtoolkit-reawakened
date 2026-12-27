@@ -17,7 +17,7 @@ export interface SceneElementPort {
 }
 
 /** Which element is selected: by its id, or by its slot while it has none. `index` is -1 for one not yet listed. */
-export type SceneElementKey = Pick<SceneElement, "list" | "index" | "id">;
+export type SceneElementKey = Pick<SceneElement, "list" | "index" | "id"> & { readonly place?: string };
 
 export interface SceneElementsOptions {
   readonly elements: readonly SceneElement[];
@@ -50,12 +50,24 @@ const CATEGORIES: readonly (readonly [SceneElementCategory, string, string])[] =
 const keyOf = (element: Pick<SceneElement, "list" | "index">): string => `${element.list}:${element.index}`;
 const isAt = (element: SceneElement, key: SceneElementKey): boolean =>
   element.list === key.list && (key.id === null ? element.index === key.index : element.id === key.id);
+const placeOf = (element: SceneElement): string => JSON.stringify([element.floor, element.position, element.link]);
+
+/** What to keep so an element stays selected while the scene changes around it. */
+export const selectionKey = (element: SceneElement): SceneElementKey =>
+  ({ list: element.list, index: element.index, id: element.id, place: placeOf(element) });
+
+/** The selected element: by id, else by slot. Undoing a first name takes the id away, so the unchanged slot still counts. */
+function selectedElement(elements: readonly SceneElement[], key: SceneElementKey): SceneElement | null {
+  return elements.find((element) => isAt(element, key))
+    ?? elements.find((element) => element.id === null && element.list === key.list && element.index === key.index && placeOf(element) === key.place)
+    ?? null;
+}
 
 let panelsMade = 0;
 
 /** A scene's placements, regions and interactions by name (docs/spec/formats/native-presentation.md). */
 export function useSceneElements({ elements, port, disabled, selection, onSelect, canvas, opener, revision }: SceneElementsOptions): SceneElements {
-  const selected = selection === null ? null : elements.find((element) => isAt(element, selection)) ?? null;
+  const selected = selection === null ? null : selectedElement(elements, selection);
   const target = canvas ?? selected;
   const [id] = useState(() => {
     panelsMade += 1;

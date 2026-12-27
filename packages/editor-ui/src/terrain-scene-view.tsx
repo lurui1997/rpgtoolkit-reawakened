@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { beginBrowserSelectionIntent, type BrowserSelectionIntent } from "./brush.ts";
 import { CommandButton, CommandScope, useEditorCommands } from "./command-scope.tsx";
 import { shownName } from "./named-label.tsx";
-import { useSceneElements, type SceneElementKey, type SceneElementPort } from "./scene-elements.tsx";
+import { selectionKey, useSceneElements, type SceneElementKey, type SceneElementPort } from "./scene-elements.tsx";
 import { ScenePackPlacementEditor } from "./scene-pack-placement.tsx";
 import type { NativeSceneBrushPort, NativeRegionBrushSelection } from "./native-region-brush-port.ts";
 import type { TerrainSceneAssets, TerrainSceneAssetSource } from "./terrain-assets.ts";
@@ -340,7 +340,8 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
   const regionElement = (id: string | undefined): SceneElement | null => listed.find((element) => element.list === "terrainRegions" && element.id === id) ?? null;
   /** One selection for the element list, the region and placement fields and the canvas. */
   const selectElement = (element: SceneElement): void => {
-    setSelection({ list: element.list, index: element.index, id: element.id });
+    setSelection(selectionKey(element));
+    setCanvasCell(null);
     if (element.list === "placedPacks") setPlacementId(element.id ?? "");
     if (element.list === "terrainRegions") {
       if (element.floor !== activeFloor) setAnchor(null);
