@@ -33,6 +33,12 @@ let game: GameSession;
 const shown = (view: string): Promise<readonly PhoneItem[]> => shownOn(game, view);
 const tap = (id: string, view: string): Promise<readonly PhoneItem[]> => tapOn(game, id, view);
 
+/** The id of the button the screen now up has focused. */
+const focused = (): string | undefined => {
+  const screen = game.state().ui.actionSurfaces.at(-1) as { readonly items: readonly PhoneItem[]; readonly selection: number };
+  return screen.items[screen.selection]?.id;
+};
+
 async function key(name: string, code: string): Promise<void> {
   game.press(name, code);
   await game.advance(8);
@@ -136,7 +142,15 @@ test("using a Health Potion spends one", async () => {
 test("a save is made from the phone, and the game then changes", async () => {
   await tap("go:saves", "saves");
   await tap("go:savepick", "savepick");
+  const write = game.blobs.write;
+  const written: string[] = [];
+  game.blobs.write = (area, id, path, bytes) => {
+    written.push(path);
+    return write.call(game.blobs, area, id, path, bytes);
+  };
   await tap("new", "saves");
+  game.blobs.write = write;
+  ok(written.some((path) => path.endsWith("phone-1.sav")), `wrote ${written.join()}`);
   await tap("back", "home");
   await potion("drop");
   equal(potions(), 1);
@@ -171,10 +185,13 @@ test("a load asks first, opens on No every time, and No keeps the game", async (
   await tap("go:loadpick", "loadpick");
   const confirm = await tap("load:phone-1", "confirm");
   deepEqual(confirm.filter((item) => item.enabled).map((item) => item.label), ["No", "Yes", "Back"]);
+  equal(focused(), "no", "the overwrite before this one ended on Yes");
   await key("ArrowDown", "ArrowDown"); // focus Yes, then back out
+  equal(focused(), "yes");
   await key("ESC", "Escape");
   await shown("loadpick");
   await tap("load:phone-1", "confirm");
+  equal(focused(), "no");
   await key("SPACE", "Space"); // chooses whatever has the focus
   await shown("loadpick");
   equal(potions(), 1);
