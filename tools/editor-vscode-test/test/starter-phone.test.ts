@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
 import { STARTER_DEFINITIONS, createNewProject } from "@tk-reawakened/editor-model";
 import { startGameSession, type GameSession } from "@tk-reawakened/runner-harness";
-import { shown as shownOn, tap as tapOn, type PhoneItem } from "./demo-phone.ts";
+import { newSave, shown as shownOn, tap as tapOn, type PhoneItem } from "./demo-phone.ts";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PACK = join(repoRoot, "content", "basic-demo", "opening", "files");
@@ -149,9 +149,12 @@ test("a save is made from the phone, and the game then changes", async () => {
     written.push(path);
     return write.call(game.blobs, area, id, path, bytes);
   };
-  await tap("new", "saves");
+  await newSave(game, "", "savepick");
+  deepEqual(written, [], "a cancelled name saves nothing");
+  const saved = text(await newSave(game, "My save 1", "saves"));
   game.blobs.write = write;
-  ok(written.some((path) => path.endsWith("phone-1.sav")), `wrote ${written.join()}`);
+  equal(saved, "Saved as My save 1.");
+  ok(written.some((path) => path.endsWith("my save 1.sav")), `wrote ${written.join()}`);
   await tap("back", "home");
   await potion("drop");
   equal(potions(), 1);
@@ -169,12 +172,22 @@ test("an item opens on Use, even after the last one was dropped", async () => {
   await tap("back", "home");
 });
 
+test("a name already used asks before it replaces that save", async () => {
+  await tap("go:saves", "saves");
+  await tap("go:savepick", "savepick");
+  await newSave(game, "MY SAVE 1", "confirm");
+  equal(focused(), "no");
+  await tap("back", "savepick");
+  await tap("back", "saves");
+  await tap("back", "home");
+});
+
 test("a save that cannot be written is not reported as made", async () => {
   const write = game.blobs.write;
   game.blobs.write = async () => false;
   await tap("go:saves", "saves");
   await tap("go:savepick", "savepick");
-  await tap("over:phone-1", "confirm");
+  await tap("over:my save 1", "confirm");
   const after = await tap("yes", "saves");
   game.blobs.write = write;
   equal(text(after), "The game could not be saved.");
@@ -184,14 +197,14 @@ test("a save that cannot be written is not reported as made", async () => {
 test("a load asks first, opens on No every time, and No keeps the game", async () => {
   await tap("go:saves", "saves");
   await tap("go:loadpick", "loadpick");
-  const confirm = await tap("load:phone-1", "confirm");
+  const confirm = await tap("load:my save 1", "confirm");
   deepEqual(confirm.filter((item) => item.enabled).map((item) => item.label), ["No", "Yes", "Back"]);
   equal(focused(), "no", "the overwrite before this one ended on Yes");
   await key("ArrowDown", "ArrowDown"); // focus Yes, then back out
   equal(focused(), "yes");
   await key("ESC", "Escape");
   await shown("loadpick");
-  await tap("load:phone-1", "confirm");
+  await tap("load:my save 1", "confirm");
   equal(focused(), "no");
   await key("SPACE", "Space"); // chooses whatever has the focus
   await shown("loadpick");
@@ -199,7 +212,7 @@ test("a load asks first, opens on No every time, and No keeps the game", async (
 });
 
 test("Yes loads the save the phone made", async () => {
-  await tap("load:phone-1", "confirm");
+  await tap("load:my save 1", "confirm");
   await tap("yes", "saves");
   equal(potions(), 2, "the saved inventory came back");
   await tap("back", "home");

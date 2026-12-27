@@ -1,6 +1,6 @@
 // Use BASIC DEMO's phone (docs/design/basic-demo/phone-contract.md) as a player does: read the buttons its screen
 // publishes and click them. Shared by the Demo's story tests.
-import { ok } from "node:assert/strict";
+import { equal, ok } from "node:assert/strict";
 import type { GameSession } from "@tk-reawakened/runner-harness";
 
 export type PhoneItem = {
@@ -26,8 +26,8 @@ export async function shown(game: GameSession, view: string): Promise<readonly P
   throw new Error(`the phone did not show ${view}; it shows ${screen(game)?.id ?? "nothing"}; ${game.diagnostics().join("; ")}`);
 }
 
-/** Click the button `id` on the screen now up, then wait for `view`. */
-export async function tap(game: GameSession, id: string, view: string): Promise<readonly PhoneItem[]> {
+/** Click the button `id` on the screen now up. */
+async function click(game: GameSession, id: string): Promise<void> {
   const item = screen(game)?.items.find((candidate) => candidate.id === id);
   ok(item?.enabled, `${id} is on ${screen(game)?.id}: ${screen(game)?.items.map((entry) => entry.id).join()}`);
   const x = item.bounds.x + Math.floor(item.bounds.w / 2);
@@ -36,6 +36,22 @@ export async function tap(game: GameSession, id: string, view: string): Promise<
   await game.advance(2);
   game.pointer(x, y, false);
   // The same screen may be drawn again, so let the press be read before looking.
+  await game.advance(4);
+}
+
+/** Click the button `id` on the screen now up, then wait for `view`. */
+export async function tap(game: GameSession, id: string, view: string): Promise<readonly PhoneItem[]> {
+  await click(game, id);
+  return shown(game, view);
+}
+
+/** From "Save to", choose New save and answer its name prompt with `name` ("" cancels); then wait for `view`. */
+export async function newSave(game: GameSession, name: string, view: string): Promise<readonly PhoneItem[]> {
+  await click(game, "new");
+  for (let step = 0; step < 60 && game.state().ui.modal?.kind !== "prompt"; step += 1) await game.advance(2);
+  equal(game.state().ui.modal?.kind, "prompt", "the phone asks for the save's name");
+  // A page's text field answers the engine's prompt with one Enter that carries what was typed.
+  game.press("ENTER", "Enter", name);
   await game.advance(4);
   return shown(game, view);
 }
@@ -59,12 +75,12 @@ export async function openPhone(game: GameSession): Promise<void> {
   await shown(game, "home");
 }
 
-/** Make a new save from the phone (it is named `phone-<n>`), then put the phone away. */
+/** Make a new save named `phone-1` from the phone, then put the phone away. */
 export async function saveAtThePhone(game: GameSession): Promise<void> {
   await openPhone(game);
   await tap(game, "go:saves", "saves");
   await tap(game, "go:savepick", "savepick");
-  await tap(game, "new", "saves");
+  await newSave(game, "phone-1", "saves");
   await game.advance(10);
   await closePhone(game);
 }

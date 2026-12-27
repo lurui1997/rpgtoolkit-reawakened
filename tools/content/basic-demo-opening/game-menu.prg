@@ -1084,12 +1084,22 @@ method phonePress(phone, context, id)
     }
     if (kind == "new")
     {
-        number = 1
-        while (phoneHasSave("phone-" + number) == 1)
+        // The player names the save. An empty answer is a cancel. A key already pressed, such as the Enter that chose
+        // New save, must not answer the question before it is asked.
+        clearbuffer()
+        name = prompt("Save name")
+        phone.dirty = 1
+        if (name != "")
         {
-            number = number + 1
+            if (phoneHasSave(lcase(name)) == 1)
+            {
+                phoneAsk(phone, "Replace the saved game " + name + " with the game you are playing?", "save", name)
+            }
+            else
+            {
+                phoneSave(phone, name)
+            }
         }
-        phoneSave(phone, "phone-" + number)
     }
     if (kind == "over")
     {

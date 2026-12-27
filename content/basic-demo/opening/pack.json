@@ -3095,8 +3095,8 @@
     },
     {
       "path": "Prg/game-menu.prg",
-      "bytes": 31060,
-      "sha256": "5552e7ca7e0d42c5b74050ef0ae7805da8c626016f89525626e04a1681af069e",
+      "bytes": 31492,
+      "sha256": "e9ff717ecd1d030062b0b326c21421ee3db1c0450de7ed33df0503b48b79b2bd",
       "purpose": "Rowan's phone: the game menu with messages, quests, party, items, equipment, saves and settings.",
       "source": "authored-programs"
     },
