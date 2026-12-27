@@ -93,6 +93,39 @@ function inProject(layout: ProjectLayout, path: string): string | null {
   return foldPath(path).startsWith(`${foldPath(folder)}/`) ? path.slice(folder.length + 1) : null;
 }
 
+/** The name the game itself gives a character, item or enemy file, or `null`. */
+async function gameName(fs: Pick<FileSystemService, "readProject">, projectId: string, path: string): Promise<string | null> {
+  const reader = gameReaders[(extensionOf(foldId(path)) ?? "").replace(/^\./, "") as keyof typeof gameReaders];
+  if (reader === undefined) return null;
+  const bytes = await fs.readProject(projectId, path);
+  if (!bytes.ok) return null;
+  const read = reader(new BinaryReader(bytes.value));
+  return read.ok ? read.value.name.trim() || null : null;
+}
+
+/**
+ * What each of `paths` (workspace paths of files a scene links to) is called: its project entry's
+ * friendly name, else the game's own name for it. Keyed by the path as given; a file with neither
+ * has no entry, and an unreadable project document only loses the friendly names.
+ */
+export async function loadLinkedAssetNames(
+  fs: Pick<FileSystemService, "listProject" | "readProject">,
+  projectId: string,
+  layout: ProjectLayout,
+  paths: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const names = new Map<string, string>();
+  if (paths.length === 0) return names;
+  const metadata = await loadProjectMetadata(fs, projectId, layout);
+  const entries = new Map(metadata.status === "ready" ? metadata.project.resources.map((resource) => [foldPath(resource.asset), resource.presentation.friendlyName]) : []);
+  for (const path of paths) {
+    const relative = inProject(layout, path);
+    const name = (relative === null ? undefined : entries.get(foldPath(relative))) || await gameName(fs, projectId, path);
+    if (name) names.set(path, name);
+  }
+  return names;
+}
+
 export function createAssetPresentations({ projectId, fs, workspace, show, document }: AssetPresentationsOptions): AssetPresentations {
   const openScene = (path: string) => workspace.documents().find((candidate) => candidate.kind === "terrain-scene" && foldPath(candidate.identity.path) === foldPath(path));
 
@@ -132,15 +165,6 @@ export function createAssetPresentations({ projectId, fs, workspace, show, docum
     return presentation === null ? null : { presentation, gameName: null };
   };
 
-  const gameName = async (path: string): Promise<string | null> => {
-    const reader = gameReaders[(extensionOf(foldId(path)) ?? "").replace(/^\./, "") as keyof typeof gameReaders];
-    if (reader === undefined) return null;
-    const bytes = await fs.readProject(projectId, path);
-    if (!bytes.ok) return null;
-    const read = reader(new BinaryReader(bytes.value));
-    return read.ok ? read.value.name.trim() || null : null;
-  };
-
   const editable = (layout: ProjectLayout, path: string): true | string => {
     if (isScene(path)) return true;
     if (classifyExtension(extensionOf(path)) === "native-registered") return "No names yet";
@@ -168,7 +192,7 @@ export function createAssetPresentations({ projectId, fs, workspace, show, docum
         let label: AssetLabel | null = null;
         if (isScene(path)) label = await sceneLabel(path);
         else if (classifyExtension(extensionOf(path)) !== "native-registered") {
-          const name = await gameName(path);
+          const name = await gameName(fs, projectId, path);
           if (entry !== undefined || name !== null) label = { presentation: entry ?? null, gameName: name };
         }
         if (label !== null) byPath.set(foldPath(path), label);

@@ -1,6 +1,6 @@
-import { buildTerrainSceneLaunch, createWorkspaceSceneInputCheck, loadTerrainSceneProjectInventory, prepareNativeRegionBrush, previewTerrainSceneProject, registerTerrainSceneConflictReview, reviewTerrainSceneConflicts, terrainSceneAssets, type ApplyResult, type BoardPicture, type NativeRegionBrushPreparation, type ProjectLayoutOwner, type TerrainSceneDocument, type TerrainSceneConflictDialogs } from "@tk-reawakened/editor-model";
+import { buildTerrainSceneLaunch, createWorkspaceSceneInputCheck, loadLinkedAssetNames, loadTerrainSceneProjectInventory, nameSceneElement, sceneLinkPath, prepareNativeRegionBrush, previewTerrainSceneProject, registerTerrainSceneConflictReview, reviewTerrainSceneConflicts, terrainSceneAssets, type ApplyResult, type BoardPicture, type NativeRegionBrushPreparation, type ProjectLayoutOwner, type TerrainSceneDocument, type TerrainSceneConflictDialogs } from "@tk-reawakened/editor-model";
 import type { WebProject } from "./index.ts";
-import { createTerrainSceneAssets, mountTerrainScene, type NativeBrushStampSignal, type NativeSceneBrushPort, type ViewHandle } from "@tk-reawakened/editor-ui";
+import { createTerrainSceneAssets, mountTerrainScene, type NativeBrushStampSignal, type NativeSceneBrushPort, type SceneElementPort, type ViewHandle } from "@tk-reawakened/editor-ui";
 import { platformError, platformOk } from "@tk-reawakened/platform-services";
 import { createTerrainSceneMount } from "./terrain-scene-mount.ts";
 import { webTilesetCurationPort } from "./tileset-curation.ts";
@@ -185,9 +185,25 @@ export function mountWebTerrainScene(container: HTMLElement, project: WebProject
       return result;
     },
   };
+  const layout = { projectFolder };
+  const elements: SceneElementPort = {
+    // Bound to this view's own document, so a name can never land in another scene.
+    name(handle, presentation) {
+      const named = nameSceneElement(document, handle, presentation);
+      if (!named.ok) return named.message;
+      if (named.editId !== null) project.services.document.edited({ document: document.identity.key, editId: named.editId, label: "Edit name and description" });
+      return null;
+    },
+    linkedPath: (link) => sceneLinkPath(layout, link),
+    linkedNames: (paths) => loadLinkedAssetNames(fs, project.project.id, layout, paths),
+  };
   const mount = (): void => {
     mounted = mountTerrainScene(content, {
       document,
+      elements,
+      ...(openSource === undefined ? {} : { onOpenLinked: (path: string) => {
+        void openSource(path).then((message) => { if (message !== null) report(message); }).catch((error: unknown) => report(String(error)));
+      } }),
       assets: assets.source,
       nativeBrushes,
       curationPort,

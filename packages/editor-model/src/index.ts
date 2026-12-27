@@ -607,6 +607,10 @@ export { setSceneTerrain, readScene, setScenePackPlacements } from "@tk-reawaken
 export { applyNativeRegionBrushStamp, type NativeRegionBrushStamp, type ScenePresentationCommand, type TerrainSceneCommand, type TerrainSceneDocument } from "./terrain-scene-document.ts";
 export { applyTerrainSceneEdit } from "./terrain-scene-document.ts";
 export {
+  findSceneElement, nameSceneElement, sceneElements, sceneLinkPath, SCENE_ELEMENT_COMMANDS,
+  type SceneElement, type SceneElementCategory, type SceneElementCommandContext, type SceneElementHandle, type SceneElementLink, type SceneElementList, type SceneElementNaming,
+} from "./scene-elements.ts";
+export {
   copyScenePackPlacement, findTerrainScenePack, moveScenePackPlacement,
   nextScenePackPlacementId, placeScenePackAsset, placementPointForCell, removeScenePackPlacement,
   scenePackPlacementMissing, type TerrainScenePack, type TerrainScenePackAsset,
@@ -1166,4 +1170,4 @@ export { createTilesetCurationSession } from "./tileset-curation.ts";
 export { createRecoveryPreviewProtocol } from "./recovery-preview-protocol.ts";
 export { readTileset as readLegacyTileset } from "@tk-reawakened/core";
 export { loadProjectMetadata, updateProjectMetadata, unresolvedProjectEntries, type ProjectMetadata, type ProjectMetadataUpdate } from "./project-metadata.ts";
-export { createAssetPresentations, type AssetGroupChange, type AssetGroupSave, type ProjectGroup, type AssetLabel, type AssetLabels, type AssetPresentations, type AssetPresentationsOptions, type AssetPresentationSave, type Presentation } from "./asset-presentations.ts";
+export { createAssetPresentations, loadLinkedAssetNames, type AssetGroupChange, type AssetGroupSave, type ProjectGroup, type AssetLabel, type AssetLabels, type AssetPresentations, type AssetPresentationsOptions, type AssetPresentationSave, type Presentation } from "./asset-presentations.ts";
