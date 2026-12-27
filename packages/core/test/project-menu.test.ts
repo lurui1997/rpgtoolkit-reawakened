@@ -8,6 +8,7 @@ import { authoredGame, bootHost, catalogue, press, stockPackage, type GameOption
 const PROJECT_MENU = `
 screens = screens + context.screen + ";"
 members = context.party.members.length
+gameMenu = 1
 k = ""
 while (k != "ESC") {
     k = wait()

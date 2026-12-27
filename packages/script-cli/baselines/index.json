@@ -244,7 +244,7 @@
                   "col": 1,
                   "endCol": 14,
                   "file": "<inline>",
-                  "line": 14
+                  "line": 9
                 },
                 "written": "registerplugin"
               },
@@ -253,60 +253,48 @@
                 "file": null,
                 "name": "executeprogram",
                 "pos": {
-                  "col": 16,
-                  "endCol": 29,
+                  "col": 20,
+                  "endCol": 33,
                   "file": "<inline>",
-                  "line": 10
+                  "line": 14
                 },
                 "written": "executeprogram"
               },
               {
-                "arity": 1,
-                "file": "gamemenu",
-                "name": "open",
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
                 "pos": {
                   "col": 20,
-                  "endCol": 27,
+                  "endCol": 33,
                   "file": "<inline>",
-                  "line": 19
+                  "line": 17
                 },
-                "written": "gameMenu"
+                "written": "executeprogram"
               },
               {
-                "arity": 1,
-                "file": "gamemenu",
-                "name": "open",
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
                 "pos": {
                   "col": 20,
-                  "endCol": 27,
+                  "endCol": 33,
                   "file": "<inline>",
-                  "line": 22
+                  "line": 20
                 },
-                "written": "gameMenu"
+                "written": "executeprogram"
               },
               {
-                "arity": 1,
-                "file": "gamemenu",
-                "name": "open",
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
                 "pos": {
                   "col": 20,
-                  "endCol": 27,
+                  "endCol": 33,
                   "file": "<inline>",
-                  "line": 25
+                  "line": 23
                 },
-                "written": "gameMenu"
-              },
-              {
-                "arity": 1,
-                "file": "gamemenu",
-                "name": "open",
-                "pos": {
-                  "col": 20,
-                  "endCol": 27,
-                  "file": "<inline>",
-                  "line": 28
-                },
-                "written": "gameMenu"
+                "written": "executeprogram"
               }
             ],
             "classes": [],
@@ -315,40 +303,7 @@
               "<inline>"
             ],
             "functions": [],
-            "includes": [
-              {
-                "col": 20,
-                "endCol": 27,
-                "file": "<inline>",
-                "implicit": true,
-                "line": 19,
-                "path": "gamemenu.prg"
-              },
-              {
-                "col": 20,
-                "endCol": 27,
-                "file": "<inline>",
-                "implicit": true,
-                "line": 22,
-                "path": "gamemenu.prg"
-              },
-              {
-                "col": 20,
-                "endCol": 27,
-                "file": "<inline>",
-                "implicit": true,
-                "line": 25,
-                "path": "gamemenu.prg"
-              },
-              {
-                "col": 20,
-                "endCol": 27,
-                "file": "<inline>",
-                "implicit": true,
-                "line": 28,
-                "path": "gamemenu.prg"
-              }
-            ],
+            "includes": [],
             "key": "<inline>",
             "labels": [],
             "listeners": [],
@@ -359,36 +314,12 @@
             "references": [
               {
                 "kind": "read",
-                "name": "gamemenu",
-                "pos": {
-                  "col": 1,
-                  "endCol": 8,
-                  "file": "<inline>",
-                  "line": 8
-                },
-                "scope": null,
-                "written": "gameMenu"
-              },
-              {
-                "kind": "store",
-                "name": null,
-                "pos": {
-                  "col": 10,
-                  "endCol": 10,
-                  "file": "<inline>",
-                  "line": 8
-                },
-                "scope": null,
-                "written": null
-              },
-              {
-                "kind": "read",
                 "name": "context",
                 "pos": {
-                  "col": 48,
-                  "endCol": 54,
+                  "col": 52,
+                  "endCol": 58,
                   "file": "<inline>",
-                  "line": 10
+                  "line": 14
                 },
                 "scope": null,
                 "written": "context"
@@ -397,10 +328,10 @@
                 "kind": "read",
                 "name": "context",
                 "pos": {
-                  "col": 34,
-                  "endCol": 40,
+                  "col": 52,
+                  "endCol": 58,
                   "file": "<inline>",
-                  "line": 19
+                  "line": 17
                 },
                 "scope": null,
                 "written": "context"
@@ -409,10 +340,10 @@
                 "kind": "read",
                 "name": "context",
                 "pos": {
-                  "col": 34,
-                  "endCol": 40,
+                  "col": 52,
+                  "endCol": 58,
                   "file": "<inline>",
-                  "line": 22
+                  "line": 20
                 },
                 "scope": null,
                 "written": "context"
@@ -421,22 +352,10 @@
                 "kind": "read",
                 "name": "context",
                 "pos": {
-                  "col": 34,
-                  "endCol": 40,
+                  "col": 52,
+                  "endCol": 58,
                   "file": "<inline>",
-                  "line": 25
-                },
-                "scope": null,
-                "written": "context"
-              },
-              {
-                "kind": "read",
-                "name": "context",
-                "pos": {
-                  "col": 34,
-                  "endCol": 40,
-                  "file": "<inline>",
-                  "line": 28
+                  "line": 23
                 },
                 "scope": null,
                 "written": "context"

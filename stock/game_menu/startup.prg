@@ -3,29 +3,24 @@
 //
 // Each screen runs the project's Prg/game-menu.prg with the menu context, so `context.screen` says which screen was
 // asked for. The package draws nothing and owns no state. It is a package, not a project script, so that restore
-// rebuilds the registration and a save made inside the screen loads back into it.
-
-gameMenu = {
-    open: (context) => {
-        return executeprogram("game-menu.prg", context)
-    },
-}
+// rebuilds the registration and a save made inside the screen loads back into it. It defines no variable: project
+// programs share the global names, and any one a package used could be overwritten by the creator's own.
 
 registerplugin({
     name: "game_menu",
     commands: {},
     menuProviders: {
         main: (context) => {
-            return gameMenu.open(context)
+            return executeprogram("game-menu.prg", context)
         },
         items: (context) => {
-            return gameMenu.open(context)
+            return executeprogram("game-menu.prg", context)
         },
         equipment: (context) => {
-            return gameMenu.open(context)
+            return executeprogram("game-menu.prg", context)
         },
         abilities: (context) => {
-            return gameMenu.open(context)
+            return executeprogram("game-menu.prg", context)
         },
     },
 })
