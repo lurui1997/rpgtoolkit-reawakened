@@ -33,3 +33,5 @@ Use focused tests of the changed behaviour and callers, authored data from the c
 ## Design authority
 
 Jensen authorized autonomous recommendations, design decisions, publication and reviewed merges during inception. No creative approval checkpoint is pending; unavailable credentials, reuse rights or genuinely unsupported provider contracts remain explicit blockers, not permission for a fallback.
+
+Host proof, 2026-12-26: in the production browser editor, a new BASIC DEMO project opened the phone with the menu key, read Messages, saved, loaded and closed it (pointer and keyboard). The walk ran before the review fixes to item focus, failed saves, long names and Gold, which the focused test covers.
