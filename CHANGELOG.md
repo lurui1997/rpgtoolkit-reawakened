@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- In the program editor, the command palette now lists the Visual events actions once each under “Visual events: …”: add, move, remove, open in the code editor, choose a file, and move a placed command. The card actions work on the outlined card, the one the keyboard or pointer was last in, instead of a separate entry for every card (#3748; [TOOL-12](docs/spec/engine/rpgcode-tooling.md#tool-12-visual-events)).
 - In the desktop editor, a menu choice made just as a project opens now runs. Before, the View toggles, Help pages and Command Shortcuts could ignore it (#5419).
 - When New Project fails, a screen reader now gets the message once, with the keyboard on it (#5420).
 - Keep Woodland visible during post-battle pickups and keep recruited Pip in the party without a duplicate on the map (#5396, #5397). When an item blocks a board entrance, the player now starts in a nearby open spot without walking through the item (#5398, [board entry](docs/spec/engine/movement-and-collision.md#item-blocked-entry)).

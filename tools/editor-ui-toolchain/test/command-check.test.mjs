@@ -1,13 +1,13 @@
 // ADR 0038 decision 7, as amended 2026-12-01 (story 11.31, #3746): the check that no editor-ui control, and no
-// click-only control in the browser editor page, holds its own action; its allow-list that may only shrink; and
+// click-only control in the browser editor page, holds its own action, with no exceptions; and
 // unique ids across every declared command set. Reads built `dist/` for the command sets, so `tsc -b` runs first
 // (CI's typecheck step does).
 import { test } from "node:test";
 import { deepEqual, equal, match, ok } from "node:assert/strict";
-import { commandSets, compare, countOwnActions, duplicateIds, ownActions, ownClickBindings, readAllowList } from "../command-check.mjs";
+import { commandSets, countOwnActions, duplicateIds, ownActions, ownClickBindings, problemsIn } from "../command-check.mjs";
 
-test("the editor-ui tree matches the allow-list exactly", () => {
-  deepEqual(compare(countOwnActions(), readAllowList()), []);
+test("no control in the editor-ui tree or the browser editor page holds its own action", () => {
+  deepEqual(problemsIn(countOwnActions()), []);
 });
 
 test("a click binding in the browser editor page is an own action unless it runs a command", () => {
@@ -34,15 +34,11 @@ test("an onClick is an own action unless it marks a selection", () => {
   equal(found[0].line, 3);
 });
 
-test("the allow-list only shrinks: new, grown, shrunk and emptied files each fail with what to do", () => {
-  const allowed = { "a.tsx": 2, "b.tsx": 1 };
-  deepEqual(compare({ "a.tsx": 2, "b.tsx": 1 }, allowed), []);
-  const problems = compare({ "a.tsx": 3, "c.tsx": 1 }, allowed);
-  equal(problems.length, 3);
-  match(problems.find((problem) => problem.startsWith("a.tsx")), /more than the 2 allowed/);
-  match(problems.find((problem) => problem.startsWith("c.tsx")), /CommandButton/);
-  match(problems.find((problem) => problem.startsWith("b.tsx")), /remove its row/);
-  match(compare({ "a.tsx": 1, "b.tsx": 1 }, allowed)[0], /fewer than the 2 listed.*only shrinks/);
+test("a file with an own-action control fails, and says what to do", () => {
+  deepEqual(problemsIn({}), []);
+  const problems = problemsIn({ "a.tsx": 2 });
+  equal(problems.length, 1);
+  match(problems[0], /^a\.tsx: 2 control\(s\) with their own action\. Use CommandButton/);
 });
 
 test("every declared command id is unique across the editor packages", async () => {

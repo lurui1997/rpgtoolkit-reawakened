@@ -1,9 +1,12 @@
 import { useOwnPendingEdits } from "./field-drafts.tsx";
 import { usePropertyFields, type PropertyFields } from "./property-fields.tsx";
+import { CommandButton, CommandProvider, CommandScope, useEditorCommands } from "./command-scope.tsx";
 import {
   applyVisualEventAction,
   placedVisualEvents,
   projectVisualProgram,
+  VISUAL_EVENT_COMMAND_SET,
+  VISUAL_EVENT_COMMANDS,
   VISUAL_EVENT_TEMPLATES,
   VISUAL_PREVIEW_SCREEN,
   type OpaqueProgramRegion,
@@ -13,6 +16,7 @@ import {
   type VisualConditionCard,
   type VisualEventAction,
   type VisualEventCard,
+  type VisualEventCommandContext,
   type VisualEventField,
   type VisualEventTemplate,
   type EditableVisualEvent,
@@ -26,39 +30,10 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 export type { VisualEventAction } from "@tk-reawakened/editor-model";
+export { VISUAL_EVENT_COMMANDS } from "@tk-reawakened/editor-model";
 
-/**
- * Command identities shared between the focused browser registry and the native host registry (ADR 0038).
- *
- * The host registers these ids itself, and they carry a card's line number, so the pane cannot declare them with
- * `defineCommands` yet. The way out is the host command-registry contract in #5011; until it lands these controls stay
- * on the command-check allow-list.
- */
-export const VISUAL_EVENT_COMMANDS = {
-  add: "program.visual.addMessage",
-  "add-template": "program.visual.addCommand",
-  message: "program.visual.editMessage",
-  edit: "program.visual.editCommand",
-  condition: "program.visual.editCondition",
-  delete: "program.visual.removeEvent",
-  move: "program.visual.placeEvent",
-  reorder: "program.visual.reorderEvent",
-  // One registered action per direction: a palette entry for a single "nudge" id would have no direction to apply.
-  nudgeLeft: "program.visual.nudgeEvent.left",
-  nudgeRight: "program.visual.nudgeEvent.right",
-  nudgeUp: "program.visual.nudgeEvent.up",
-  nudgeDown: "program.visual.nudgeEvent.down",
-  open: "program.visual.openSource",
-};
-
-/** The four nudges a placed card offers, each a registered action (ADR 0038). */
-const NUDGES = [["left", -1, 0], ["right", 1, 0], ["up", 0, -1], ["down", 0, 1]] as const;
-const NUDGE_COMMANDS = {
-  left: VISUAL_EVENT_COMMANDS.nudgeLeft,
-  right: VISUAL_EVENT_COMMANDS.nudgeRight,
-  up: VISUAL_EVENT_COMMANDS.nudgeUp,
-  down: VISUAL_EVENT_COMMANDS.nudgeDown,
-} as const;
+/** The four nudges a placed card offers, each a registered command (ADR 0038). */
+const NUDGES = ["left", "right", "up", "down"] as const;
 
 /** What the shared asset picker is asked for; the host supplies the picker (browser overlay, native quick pick). */
 export type VisualAssetPicker = (request: { readonly kind: AssetKind; readonly extensions: readonly string[]; readonly field: string }) => Promise<PickOutcome>;
@@ -71,6 +46,8 @@ interface VisualEventPaneProps {
   readonly pickAsset?: VisualAssetPicker;
   /** The host's registry: a save takes the box being typed in, and hears about text the program cannot hold. */
   readonly pendingEdits?: PendingEdits;
+  /** Whether the pane is on screen; a hidden pane's commands are disabled. Shown when absent. */
+  readonly shown?: boolean;
   /** The program as it is now, which can be newer than the text last drawn. */
   readonly readSource?: () => string;
   /**
@@ -94,25 +71,34 @@ function hint(field: VisualEventField): string {
   return field.unit === undefined && range === "" ? "" : `${field.unit ?? ""}${range}`.replace(/^, /, "");
 }
 
-function CardActions({ line, label, canUp, canDown, readOnly, from, dispatch, removeLabel }: {
-  readonly line: number;
-  readonly label: string;
-  readonly canUp: boolean;
-  readonly canDown: boolean;
-  readonly readOnly: boolean;
-  readonly from: number;
-  readonly dispatch: Dispatch;
-  readonly removeLabel?: string;
-}) {
-  const lock = "Only neighbouring supported commands can swap; code the builder does not edit stays where it is.";
+/**
+ * Binds the pane's commands to one card or block, so its own buttons act on it whatever the palette has selected. The
+ * palette reaches the same definitions through the pane's scope, bound to the selection.
+ */
+function BlockCommands({ context, children }: { readonly context: VisualEventCommandContext; readonly children: ComponentChildren }) {
+  const commands = useEditorCommands(VISUAL_EVENT_COMMAND_SET, context);
+  return <CommandProvider commands={commands}>{children}</CommandProvider>;
+}
+
+/** A card or block as the palette's commands see it: whether it is the selected one, and how it becomes so. */
+interface BlockSelection {
+  readonly selected: boolean;
+  readonly select: () => void;
+}
+
+/** Marks the selected block, and selects the one the keyboard or the pointer enters. */
+const selectable = ({ selected, select }: BlockSelection) => ({
+  "aria-current": selected ? "true" as const : undefined,
+  onFocusIn: select,
+  onPointerDown: select,
+});
+
+function CardActions({ label }: { readonly label: string }) {
   return (
     <div class="tkr-visual-actions">
-      <button type="button" aria-label={`Move ${label} up`} title={canUp ? undefined : lock} data-editor-command-id={`${VISUAL_EVENT_COMMANDS.reorder}.up.${line}`}
-        disabled={readOnly || !canUp} onClick={() => dispatch({ type: "reorder", from, direction: "up" })}>Move up</button>
-      <button type="button" aria-label={`Move ${label} down`} title={canDown ? undefined : lock} data-editor-command-id={`${VISUAL_EVENT_COMMANDS.reorder}.down.${line}`}
-        disabled={readOnly || !canDown} onClick={() => dispatch({ type: "reorder", from, direction: "down" })}>Move down</button>
-      <button type="button" data-editor-command-id={`${VISUAL_EVENT_COMMANDS.delete}.${line}`} disabled={readOnly}
-        onClick={() => dispatch({ type: "delete", from })}>{removeLabel ?? `Remove ${label}`}</button>
+      <CommandButton command={`${VISUAL_EVENT_COMMANDS.reorder}.up`} aria-label={`Move ${label} up`}>Move up</CommandButton>
+      <CommandButton command={`${VISUAL_EVENT_COMMANDS.reorder}.down`} aria-label={`Move ${label} down`}>Move down</CommandButton>
+      <CommandButton command={VISUAL_EVENT_COMMANDS.delete}>{`Remove ${label}`}</CommandButton>
     </div>
   );
 }
@@ -123,21 +109,25 @@ interface CardFields {
   readonly fields: PropertyFields;
 }
 
-function MessageCard({ cardKey, fields, card, readOnly, dispatch, canUp, canDown, source }: CardFields & {
-  readonly card: ShowMessageCard;
+interface CardProps extends CardFields {
   readonly readOnly: boolean;
-  readonly dispatch: Dispatch;
-  readonly canUp: boolean;
-  readonly canDown: boolean;
+  readonly context: VisualEventCommandContext;
+  readonly selection: BlockSelection;
+}
+
+function MessageCard({ cardKey, fields, card, readOnly, context, selection, source }: CardProps & {
+  readonly card: ShowMessageCard;
   readonly source: string;
 }) {
   return (
-    <fieldset>
-      <legend>Show message</legend>
-      {fields.field(fieldKey(cardKey, "message"), "Message", card.message, readOnly)}
-      <Code>{source.slice(card.from, card.to).trimEnd()}</Code>
-      <CardActions line={card.line} label="Show message" canUp={canUp} canDown={canDown} readOnly={readOnly} from={card.from} dispatch={dispatch} />
-    </fieldset>
+    <BlockCommands context={context}>
+      <fieldset {...selectable(selection)}>
+        <legend>Show message</legend>
+        {fields.field(fieldKey(cardKey, "message"), "Message", card.message, readOnly)}
+        <Code>{source.slice(card.from, card.to).trimEnd()}</Code>
+        <CardActions label="Show message" />
+      </fieldset>
+    </BlockCommands>
   );
 }
 
@@ -146,19 +136,17 @@ function Code({ children }: { readonly children: ComponentChildren }) {
   return <pre class="tkr-visual-code" aria-label="Generated code"><code>{children}</code></pre>;
 }
 
-function FieldInput({ name, fields, field, stored, readOnly, pickAsset, describedBy }: {
+function FieldInput({ name, fields, field, stored, readOnly, context, file, describedBy }: {
   readonly name: string;
   readonly fields: PropertyFields;
   readonly field: VisualEventField;
   readonly stored: VisualEventValue;
   readonly readOnly: boolean;
-  readonly pickAsset: VisualAssetPicker | undefined;
+  readonly context: VisualEventCommandContext;
+  /** This box's file choice, or null when it is not a file field or the host has no picker. */
+  readonly file: NonNullable<VisualEventCommandContext["card"]>["file"];
   readonly describedBy: string;
 }) {
-  const [picking, setPicking] = useState(false);
-  // The file can be chosen long after this was drawn.
-  const now = useRef(fields);
-  now.current = fields;
   const note = hint(field);
   return (
     <div class="tkr-visual-field">
@@ -166,88 +154,86 @@ function FieldInput({ name, fields, field, stored, readOnly, pickAsset, describe
         ...(field.minimum === undefined ? {} : { minimum: field.minimum }), ...(field.maximum === undefined ? {} : { maximum: field.maximum }),
         step: field.integer === true ? 1 : "any", spellcheck: false, hintId: note === "" ? undefined : describedBy,
       })}
-      {field.type === "asset" && field.asset !== undefined && pickAsset !== undefined
-        ? <button type="button" aria-label={`Choose ${field.label.toLowerCase()}`} disabled={readOnly || picking}
-          onClick={() => {
-            setPicking(true);
-            void pickAsset({ kind: field.asset!.kind, extensions: field.asset!.extensions, field: field.label.toLowerCase() })
-              .then((outcome) => { if (outcome.chosen) now.current.choose(name, outcome.reference); })
-              .finally(() => setPicking(false));
-          }}>Choose…</button> : null}
+      {file === null || context.card === null ? null : (
+        <BlockCommands context={{ ...context, card: { ...context.card, file } }}>
+          <CommandButton command="program.visual.chooseFile" aria-label={`Choose ${field.label.toLowerCase()}`}>Choose…</CommandButton>
+        </BlockCommands>
+      )}
       {note === "" ? null : <small id={describedBy}>{note}</small>}
     </div>
   );
 }
 
-function EventCardView({ cardKey, fields, card, template, readOnly, dispatch, canUp, canDown, pickAsset }: CardFields & {
+function EventCardView({ cardKey, fields, card, template, readOnly, context, selection, fileFor }: CardProps & {
   readonly card: VisualEventCard;
   readonly template: VisualEventTemplate;
-  readonly readOnly: boolean;
-  readonly dispatch: Dispatch;
-  readonly canUp: boolean;
-  readonly canDown: boolean;
-  readonly pickAsset: VisualAssetPicker | undefined;
+  readonly fileFor: (name: string, field: VisualEventField) => NonNullable<VisualEventCommandContext["card"]>["file"];
 }) {
   return (
-    <fieldset>
-      <legend>{template.label}</legend>
-      {template.fields.map((field, index) => (
-        <FieldInput key={index} name={fieldKey(cardKey, index)} fields={fields} field={field} stored={card.values[index]!} readOnly={readOnly} pickAsset={pickAsset}
-          describedBy={`tkr-vf-${cardKey}-${index}`} />
-      ))}
-      <Code>{card.source.trim()}</Code>
-      <CardActions line={card.line} label={template.label} canUp={canUp} canDown={canDown} readOnly={readOnly} from={card.from} dispatch={dispatch} />
-    </fieldset>
+    <BlockCommands context={context}>
+      <fieldset {...selectable(selection)}>
+        <legend>{template.label}</legend>
+        {template.fields.map((field, index) => (
+          <FieldInput key={index} name={fieldKey(cardKey, index)} fields={fields} field={field} stored={card.values[index]!} readOnly={readOnly}
+            context={context} file={fileFor(fieldKey(cardKey, index), field)} describedBy={`tkr-vf-${cardKey}-${index}`} />
+        ))}
+        <Code>{card.source.trim()}</Code>
+        <CardActions label={template.label} />
+      </fieldset>
+    </BlockCommands>
   );
 }
 
-function ConditionCardView({ cardKey, fields, card, readOnly, dispatch, canUp, canDown }: CardFields & {
+function ConditionCardView({ cardKey, fields, card, readOnly, context, selection }: CardProps & {
   readonly card: VisualConditionCard;
-  readonly readOnly: boolean;
-  readonly dispatch: Dispatch;
-  readonly canUp: boolean;
-  readonly canDown: boolean;
 }) {
   return (
-    <fieldset>
-      <legend>If condition</legend>
-      {fields.field(fieldKey(cardKey, "condition"), "Condition", card.condition, readOnly, { hintId: `tkr-vc-${cardKey}`, spellcheck: false })}
-      <small id={`tkr-vc-${cardKey}`}>A variable, number or quoted text on each side of ==, !=, &lt;, &gt;, &lt;= or &gt;=.</small>
-      <Code>{`if (${card.condition}) {`}</Code>
-      {card.body.trim() === "" ? <p>The block is empty.</p> : (
-        <details open>
-          <summary>Code inside the condition</summary>
-          <pre aria-label="Code inside the condition"><code>{card.body}</code></pre>
-          <p class="tkr-visual-note">This code is edited in the code editor; the builder keeps it exactly as written.</p>
-        </details>
-      )}
-      <CardActions line={card.line} label="If condition" canUp={canUp} canDown={canDown} readOnly={readOnly} from={card.from} dispatch={dispatch} />
-    </fieldset>
+    <BlockCommands context={context}>
+      <fieldset {...selectable(selection)}>
+        <legend>If condition</legend>
+        {fields.field(fieldKey(cardKey, "condition"), "Condition", card.condition, readOnly, { hintId: `tkr-vc-${cardKey}`, spellcheck: false })}
+        <small id={`tkr-vc-${cardKey}`}>A variable, number or quoted text on each side of ==, !=, &lt;, &gt;, &lt;= or &gt;=.</small>
+        <Code>{`if (${card.condition}) {`}</Code>
+        {card.body.trim() === "" ? <p>The block is empty.</p> : (
+          <details open>
+            <summary>Code inside the condition</summary>
+            <pre aria-label="Code inside the condition"><code>{card.body}</code></pre>
+            <p class="tkr-visual-note">This code is edited in the code editor; the builder keeps it exactly as written.</p>
+          </details>
+        )}
+        <CardActions label="If condition" />
+      </fieldset>
+    </BlockCommands>
   );
 }
 
-function OpaqueBlock({ region, dispatch }: {
+function OpaqueBlock({ region, context, selection }: {
   readonly region: OpaqueProgramRegion;
-  readonly dispatch: Dispatch;
+  readonly context: VisualEventCommandContext;
+  readonly selection: BlockSelection;
 }) {
   const pressed = useRef<(() => void) | null>(null);
-  const open = () => dispatch({ type: "open", from: region.from });
+  const open = context.openSource;
+  // Monaco may commit typing on blur and reuse this button for a different block before click, so a pointer press opens
+  // the block that was pressed.
+  const openPressed = open === null ? null : () => {
+    const activate = pressed.current ?? open;
+    pressed.current = null;
+    activate();
+  };
   return (
-    <fieldset>
-      <legend>Code the builder does not edit</legend>
-      <pre><code>{region.text}</code></pre>
-      <button type="button" data-editor-command-id={`${VISUAL_EVENT_COMMANDS.open}.${region.line}`}
-        onPointerDown={(event) => {
-          // Monaco may commit typing on blur and reuse this button for a different block before click.
-          if (event.isPrimary && event.button === 0) pressed.current = open;
-        }}
-        onPointerCancel={() => { pressed.current = null; }}
-        onClick={(event) => {
-          const activate = event.detail > 0 ? pressed.current ?? open : open;
-          pressed.current = null;
-          activate();
-        }}>Open in editor</button>
-    </fieldset>
+    <BlockCommands context={{ ...context, openSource: openPressed }}>
+      <fieldset {...selectable(selection)}>
+        <legend>Code the builder does not edit</legend>
+        <pre><code>{region.text}</code></pre>
+        <CommandButton command={VISUAL_EVENT_COMMANDS.open} data-line={region.line}
+          onPointerDown={(event) => {
+            if (event.isPrimary && event.button === 0) pressed.current = open;
+          }}
+          onPointerCancel={() => { pressed.current = null; }}
+          onKeyDown={() => { pressed.current = null; }}>Open in editor</CommandButton>
+      </fieldset>
+    </BlockCommands>
   );
 }
 
@@ -257,37 +243,42 @@ function summary(region: VisualProgramRegion): string {
       : region.type === "event" ? TEMPLATES.get(region.templateId)?.label ?? "Command" : "";
 }
 
-function AddCommand({ regions, readOnly, dispatch }: {
-  readonly regions: readonly VisualProgramRegion[];
-  readonly readOnly: boolean;
-  readonly dispatch: Dispatch;
-}) {
+/** What the "Add a command" boxes hold, which the add commands read from their buttons and from the palette. */
+function useAddForm(regions: readonly VisualProgramRegion[]) {
   const [category, setCategory] = useState<string>(CATEGORIES[0]!);
   const [templateId, setTemplateId] = useState(VISUAL_EVENT_TEMPLATES[0]!.id);
   const [where, setWhere] = useState("end");
-  const choices = VISUAL_EVENT_TEMPLATES.filter((template) => template.category === category);
   const cards = regions.filter((region) => region.type !== "opaque");
   const at = where === "end" || !cards.some((card) => String(card.from) === where) ? undefined : Number(where);
-  const target = at === undefined ? {} : { at };
+  return {
+    category, templateId, cards,
+    choices: VISUAL_EVENT_TEMPLATES.filter((template) => template.category === category),
+    where: at === undefined ? "end" : where,
+    target: at === undefined ? {} : { at },
+    chooseCategory: (next: string) => {
+      setCategory(next);
+      setTemplateId(VISUAL_EVENT_TEMPLATES.find((template) => template.category === next)!.id);
+    },
+    chooseTemplate: setTemplateId,
+    chooseWhere: setWhere,
+  };
+}
+
+function AddCommand({ form, readOnly }: { readonly form: ReturnType<typeof useAddForm>; readonly readOnly: boolean }) {
   return (
     <fieldset class="tkr-visual-add">
       <legend>Add a command</legend>
-      <label>Category <select aria-label="Category" value={category} disabled={readOnly} onChange={(event) => {
-        const next = event.currentTarget.value;
-        setCategory(next);
-        setTemplateId(VISUAL_EVENT_TEMPLATES.find((template) => template.category === next)!.id);
-      }}>{CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-      <label>Command <select aria-label="Command" value={templateId} disabled={readOnly} onChange={(event) => setTemplateId(event.currentTarget.value)}>
-        {choices.map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
-      <label>Insert <select aria-label="Insert" value={at === undefined ? "end" : where} disabled={readOnly} onChange={(event) => setWhere(event.currentTarget.value)}>
+      <label>Category <select aria-label="Category" value={form.category} disabled={readOnly} onChange={(event) => form.chooseCategory(event.currentTarget.value)}>
+        {CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+      <label>Command <select aria-label="Command" value={form.templateId} disabled={readOnly} onChange={(event) => form.chooseTemplate(event.currentTarget.value)}>
+        {form.choices.map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label>
+      <label>Insert <select aria-label="Insert" value={form.where} disabled={readOnly} onChange={(event) => form.chooseWhere(event.currentTarget.value)}>
         <option value="end">At the end of the program</option>
-        {cards.map((card) => <option key={card.from} value={String(card.from)}>Before line {card.line}: {summary(card)}</option>)}
+        {form.cards.map((card) => <option key={card.from} value={String(card.from)}>Before line {card.line}: {summary(card)}</option>)}
       </select></label>
       <div class="tkr-visual-actions">
-        <button type="button" data-editor-command-id={VISUAL_EVENT_COMMANDS["add-template"]} disabled={readOnly}
-          onClick={() => dispatch({ type: "add-template", templateId, ...target })}>Add command</button>
-        <button type="button" data-editor-command-id={VISUAL_EVENT_COMMANDS.add} disabled={readOnly}
-          onClick={() => dispatch({ type: "add", message: "Welcome to the village.", ...target })}>Add Show message</button>
+        <CommandButton command={VISUAL_EVENT_COMMANDS["add-template"]}>Add command</CommandButton>
+        <CommandButton command={VISUAL_EVENT_COMMANDS.add}>Add Show message</CommandButton>
       </div>
     </fieldset>
   );
@@ -302,26 +293,26 @@ interface Drag {
 }
 
 /** Screen-layout canvas (T-45, TOOL-12): another editor for the placed commands' own coordinates, never a second document. */
-function LayoutCanvas({ placed, cardKeyAt, fields, readOnly, dispatch, resetKey }: {
+function LayoutCanvas({ placed, active, onSelect, cardKeyAt, fields, readOnly, dispatch, resetKey }: {
   readonly placed: readonly PlacedVisualEvent[];
+  /** The selected command, which the nudge commands move. */
+  readonly active: PlacedVisualEvent;
+  readonly onSelect: (item: PlacedVisualEvent) => void;
   readonly cardKeyAt: (from: number) => string;
   readonly fields: PropertyFields;
   readonly readOnly: boolean;
   readonly dispatch: Dispatch;
   readonly resetKey: string;
 }) {
-  const [selectedLine, setSelectedLine] = useState<number | null>(null);
   const [preview, setPreview] = useState<{ readonly line: number; readonly x: number; readonly y: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   useEffect(() => { setPreview(null); }, [resetKey]);
-  const active = placed.find((item) => item.line === selectedLine) ?? placed[0]!;
   const template = TEMPLATES.get(active.templateId)!;
   const xField = template.fields[template.placement!.xField]!;
   const yField = template.fields[template.placement!.yField]!;
   const activeKey = cardKeyAt(active.from);
   const listId = useMemo(() => `tkr-layout-${Math.random().toString(36).slice(2, 8)}`, []);
-  const select = (line: number): void => setSelectedLine(line);
   const position = (item: PlacedVisualEvent): { readonly left: number; readonly top: number } => {
     const live = preview?.line === item.line ? preview : null;
     const x = live?.x ?? item.x;
@@ -336,8 +327,7 @@ function LayoutCanvas({ placed, cardKeyAt, fields, readOnly, dispatch, resetKey 
       : event.key === "ArrowUp" ? [0, -step] : event.key === "ArrowDown" ? [0, step] : null;
   };
   const choose = (to: number): void => {
-    const target = placed[Math.max(0, Math.min(placed.length - 1, to))]!;
-    select(target.line);
+    onSelect(placed[Math.max(0, Math.min(placed.length - 1, to))]!);
   };
   const activeIndex = placed.indexOf(active);
   return (
@@ -355,7 +345,7 @@ function LayoutCanvas({ placed, cardKeyAt, fields, readOnly, dispatch, resetKey 
           }}>
           {placed.map((item) => (
             <div key={item.line} id={`${listId}-${item.line}`} role="option" aria-selected={item === active} class="tkr-visual-layout-option"
-              onClick={() => select(item.line)}>
+              data-editor-commands="exclude" onClick={() => onSelect(item)}>
               {item.label}: {item.text} ({item.x}, {item.y})
             </div>
           ))}
@@ -364,7 +354,7 @@ function LayoutCanvas({ placed, cardKeyAt, fields, readOnly, dispatch, resetKey 
           {placed.map((item) => {
             const at = position(item);
             return (
-              <button key={item.line} type="button" class="tkr-visual-item" data-selected={item === active ? "true" : "false"}
+              <button key={item.line} type="button" data-editor-commands="exclude" class="tkr-visual-item" data-selected={item === active ? "true" : "false"}
                 aria-label={`${item.label} "${item.text}" at ${item.x}, ${item.y}`}
                 aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
                 disabled={readOnly}
@@ -376,7 +366,7 @@ function LayoutCanvas({ placed, cardKeyAt, fields, readOnly, dispatch, resetKey 
                   node.style.top = `${at.top / VISUAL_PREVIEW_SCREEN.height * 100}%`;
                   node.style.fontSize = `${(item.unit === "cells" ? item.cell : 8) / VISUAL_PREVIEW_SCREEN.width * 100}cqw`;
                 }}
-                onFocus={() => select(item.line)}
+                onFocus={() => onSelect(item)}
                 onKeyDown={(event) => {
                   const delta = arrow(event);
                   if (delta === null || readOnly) return;
@@ -385,7 +375,7 @@ function LayoutCanvas({ placed, cardKeyAt, fields, readOnly, dispatch, resetKey 
                 }}
                 onPointerDown={(event) => {
                   if (readOnly || !event.isPrimary || event.button !== 0) return;
-                  select(item.line);
+                  onSelect(item);
                   event.currentTarget.setPointerCapture(event.pointerId);
                   drag.current = { line: item.line, startX: event.clientX, startY: event.clientY, x: item.x, y: item.y };
                 }}
@@ -425,10 +415,8 @@ function LayoutCanvas({ placed, cardKeyAt, fields, readOnly, dispatch, resetKey 
           </div>
         ))}
         <div class="tkr-visual-actions">
-          {NUDGES.map(([direction, dx, dy]) => (
-            <button key={direction} type="button" aria-label={`Nudge ${active.label} ${direction}`}
-              data-editor-command-id={`${NUDGE_COMMANDS[direction]}.${active.line}`} disabled={readOnly}
-              onClick={() => dispatch({ type: "nudge", from: active.from, dx, dy })}>Move {direction}</button>
+          {NUDGES.map((direction) => (
+            <CommandButton key={direction} command={`program.visual.nudgeEvent.${direction}`} aria-label={`Nudge ${active.label} ${direction}`}>Move {direction}</CommandButton>
           ))}
         </div>
         <p class="tkr-visual-note">Arrow keys on a placed item move it one unit; Shift moves ten.</p>
@@ -650,7 +638,7 @@ function useActionAnswers(source: string, error: string | null, onAction: Dispat
 export const GONE = "This command is no longer in the program.";
 
 /** A projection of the live program text, not a second document or undo history (TOOL-12). */
-export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, pendingEdits, readSource, editField }: VisualEventPaneProps) {
+export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, pendingEdits, readSource, editField, shown = true }: VisualEventPaneProps) {
   const registry = useOwnPendingEdits(pendingEdits);
   const cardCount = useRef(0);
   const known = useRef<KeyedProgram | null>(null);
@@ -694,29 +682,87 @@ export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, 
   const { regions } = projection;
   const placed = useMemo(() => placedVisualEvents(projection), [projection]);
   const dispatch = useDispatch(source, error, onAction);
+  const form = useAddForm(regions);
+  /** The card or block the palette's commands act on, and the placed command chosen on the screen layout. */
+  const [selected, setSelected] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [picking, setPicking] = useState<ReadonlySet<string>>(new Set());
+  // The file can be chosen long after this was drawn.
+  const latestFields = useRef(fields);
+  latestFields.current = fields;
+  const blockKey = (index: number): string | null => {
+    const region = regions[index];
+    return region === undefined ? null : region.type === "opaque" ? `opaque:${region.from}` : keys[index]!;
+  };
+  const cardKeyAt = (from: number): string => keys[regions.findIndex((region) => region.from === from)]!;
+  const active = placed.find((item) => cardKeyAt(item.from) === chosen) ?? placed[0];
+  const select = (key: string): void => {
+    setSelected(key);
+    if (placed.some((item) => cardKeyAt(item.from) === key)) setChosen(key);
+  };
   const supported = (index: number): boolean => {
     const region = regions[index];
     return region !== undefined && region.type !== "opaque";
   };
+  const fileFor = (name: string, field: VisualEventField): NonNullable<VisualEventCommandContext["card"]>["file"] => {
+    const asset = field.asset;
+    if (field.type !== "asset" || asset === undefined || pickAsset === undefined) return null;
+    const mark = (on: boolean): void => setPicking((before) => {
+      const next = new Set(before);
+      if (on) next.add(name); else next.delete(name);
+      return next;
+    });
+    return {
+      picking: picking.has(name),
+      choose: () => {
+        mark(true);
+        void pickAsset({ kind: asset.kind, extensions: asset.extensions, field: field.label.toLowerCase() })
+          .then((outcome) => { if (outcome.chosen) latestFields.current.choose(name, outcome.reference); })
+          .finally(() => mark(false));
+      },
+    };
+  };
+  /** The commands' state for one region; -1 when no card or block is selected. */
+  const contextAt = (index: number): VisualEventCommandContext => {
+    const region = regions[index];
+    const template = region?.type === "event" ? TEMPLATES.get(region.templateId)! : null;
+    const fileField = template?.fields.findIndex((field) => field.type === "asset") ?? -1;
+    return {
+      readOnly,
+      shown,
+      card: region === undefined || region.type === "opaque" ? null : {
+        canMoveUp: supported(index - 1),
+        canMoveDown: supported(index + 1),
+        move: (direction) => dispatch({ type: "reorder", from: region.from, direction }),
+        remove: () => dispatch({ type: "delete", from: region.from }),
+        file: fileField === -1 ? null : fileFor(fieldKey(keys[index]!, fileField), template!.fields[fileField]!),
+      },
+      openSource: region?.type === "opaque" ? () => dispatch({ type: "open", from: region.from }) : null,
+      addCommand: () => dispatch({ type: "add-template", templateId: form.templateId, ...form.target }),
+      addMessage: () => dispatch({ type: "add", message: "Welcome to the village.", ...form.target }),
+      nudge: active === undefined ? null : (dx, dy) => dispatch({ type: "nudge", from: active.from, dx, dy }),
+    };
+  };
+  const commands = useEditorCommands(VISUAL_EVENT_COMMAND_SET, contextAt(regions.findIndex((_, index) => blockKey(index) === selected)));
   return (
-    <section class="tkr-visual-events" aria-label="Visual events">
+    <CommandScope commands={commands} as="section" class="tkr-visual-events" aria-label="Visual events">
       <h3>Visual events</h3>
-      <AddCommand regions={regions} readOnly={readOnly} dispatch={dispatch} />
+      <AddCommand form={form} readOnly={readOnly} />
       {error === null ? null : <p role="alert">{error}</p>}
       <div {...fields.events}>
         {regions.map((region, index) => {
-          const canUp = supported(index - 1);
-          const canDown = supported(index + 1);
-          if (region.type === "opaque") return <OpaqueBlock key={`opaque:${region.from}`} region={region} dispatch={dispatch} />;
-          const cardKey = keys[index]!;
-          const common = { cardKey, fields, readOnly, dispatch, canUp, canDown };
-          if (region.type === "show-message") return <MessageCard key={cardKey} {...common} card={region} source={source} />;
-          if (region.type === "condition") return <ConditionCardView key={cardKey} {...common} card={region} />;
-          return <EventCardView key={cardKey} {...common} card={region} template={TEMPLATES.get(region.templateId)!} pickAsset={pickAsset} />;
+          const key = blockKey(index)!;
+          const selection = { selected: selected === key, select: () => select(key) };
+          const context = contextAt(index);
+          if (region.type === "opaque") return <OpaqueBlock key={key} region={region} context={context} selection={selection} />;
+          const common = { cardKey: key, fields, readOnly, context, selection };
+          if (region.type === "show-message") return <MessageCard key={key} {...common} card={region} source={source} />;
+          if (region.type === "condition") return <ConditionCardView key={key} {...common} card={region} />;
+          return <EventCardView key={key} {...common} card={region} template={TEMPLATES.get(region.templateId)!} fileFor={fileFor} />;
         })}
-        {placed.length === 0 ? null : <LayoutCanvas placed={placed} cardKeyAt={(from) => keys[regions.findIndex((region) => region.from === from)]!} fields={fields}
-          readOnly={readOnly} dispatch={dispatch} resetKey={source} />}
+        {active === undefined ? null : <LayoutCanvas placed={placed} active={active} onSelect={(item) => select(cardKeyAt(item.from))} cardKeyAt={cardKeyAt}
+          fields={fields} readOnly={readOnly} dispatch={dispatch} resetKey={source} />}
       </div>
-    </section>
+    </CommandScope>
   );
 }

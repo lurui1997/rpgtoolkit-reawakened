@@ -590,7 +590,7 @@ test("visual events preserve near-misses, edit only the message, and remove only
   const programInput = editor.getByRole("textbox", { name: /^Program text/ });
   const oldBlock = opaque.filter({ hasText: "// after" });
   const openOpaque = oldBlock.getByRole("button", { name: "Open in editor", exact: true });
-  await expect(openOpaque).toHaveAttribute("data-editor-command-id", "program.visual.openSource.13");
+  await expect(openOpaque).toHaveAttribute("data-line", "13");
   await programInput.focus();
   await page.keyboard.press(END_OF_TEXT);
   await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowLeft" : "Home");
@@ -601,12 +601,12 @@ test("visual events preserve near-misses, edit only the message, and remove only
   const prefix = '// inserted\nmwin("Inserted")\nwait()\nmwincls()\n';
   await page.keyboard.insertText(prefix);
   // Press while the button still shows the original source. Real Monaco blur commits the pending edit.
-  expect(await openOpaque.getAttribute("data-editor-command-id")).toBe("program.visual.openSource.13");
+  expect(await openOpaque.getAttribute("data-line")).toBe("13");
   await page.mouse.down();
   const reused = opaque.filter({ hasText: "// inserted" }).getByRole("button", { name: "Open in editor", exact: true });
   await expect(reused).toBeFocused();
-  await expect(reused).toHaveAttribute("data-editor-command-id", "program.visual.openSource.13");
-  await expect(openOpaque).toHaveAttribute("data-editor-command-id", "program.visual.openSource.17");
+  await expect(reused).toHaveAttribute("data-line", "13");
+  await expect(openOpaque).toHaveAttribute("data-line", "17");
   await page.mouse.up();
   await expect(programInput).toBeFocused();
   const target = editor.locator(".view-line").filter({ hasText: "// after" });
