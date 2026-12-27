@@ -68,8 +68,9 @@ const editorShell = [
 ];
 // Everything in this list is downloaded on a first visit, before the editor works offline. Uncompressed bytes, counted at
 // build time (ADR 0036, #5072). Raising the limit is deliberate: say in the pull request why the download should grow.
-// Selected-folder Git needs the bundled Buffer polyfill; 53.5 MB keeps the offline shell below its prior cap plus 1% headroom.
-const EDITOR_SHELL_LIMIT_BYTES = 53_500_000;
+// Selected-folder Git needs the bundled Buffer polyfill; 53.5 MB kept the offline shell below its prior cap plus 1% headroom.
+// Naming scene elements (#3188) found 19 kB of that left and adds 22 kB of editor code and styles, so the cap is 53.6 MB.
+const EDITOR_SHELL_LIMIT_BYTES = 53_600_000;
 const editorShellBytes = editorShell.reduce((sum, path) => sum + statSync(join(here, "editor-web", path)).size, 0);
 if (editorShellBytes > EDITOR_SHELL_LIMIT_BYTES) {
   throw new Error(`the editor's offline download is ${editorShellBytes} bytes; the limit is ${EDITOR_SHELL_LIMIT_BYTES}`);
