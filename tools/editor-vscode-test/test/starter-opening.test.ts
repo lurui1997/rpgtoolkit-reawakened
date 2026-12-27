@@ -1,7 +1,7 @@
 // Story 33.2 (#4380): the BASIC DEMO opening through the ordinary path. The real new-project path writes the demo pack,
 // a creator changes a dialogue line through the program document and saves, the project is reopened, packaged through
 // the ordinary exporter, and the exact exported bytes are played with no source project in reach. Gear and the
-// message/objective records survive the stock menu's save and a load in a second session, and Blank still writes only its
+// message/objective records survive the phone's save and a load in a second session, and Blank still writes only its
 // main file. These cases boot the real engine several times, so each runs in a few seconds; that is the point — a
 // per-tick unit test cannot prove project creation → saved edit → export → isolated play → save/load.
 //
@@ -26,6 +26,7 @@ import {
   type ProgramDocument,
 } from "@tk-reawakened/editor-model";
 import { startGameSession, type GameSession, type SaveLoadBlobHost } from "@tk-reawakened/runner-harness";
+import { loadAtThePhone, saveAtThePhone, unequipAtThePhone } from "./demo-phone.ts";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PACK = join(repoRoot, "content", "basic-demo", "opening", "files");
@@ -96,75 +97,6 @@ async function skipOpening(session: GameSession): Promise<void> {
     await session.advance(20);
   }
   await session.advance(20);
-}
-
-/** Press the menu key until the stock menu is open, closing anything the same press opened inside it. */
-async function openMenu(session: GameSession): Promise<void> {
-  for (let press = 0; press < 12 && session.menuScreens() > 0; press += 1) {
-    session.press("ESC", "Escape");
-    await session.advance(10);
-  }
-  for (let press = 0; press < 12 && session.menuScreens() === 0; press += 1) {
-    session.press("ENTER", "Enter");
-    await session.advance(15);
-  }
-  while (session.menuScreens() > 1) {
-    session.press("ESC", "Escape");
-    await session.advance(15);
-  }
-}
-
-/** Open the stock menu, choose Save → New save, and name the save with the prompt's confirm key. */
-async function saveAtTheMenu(session: GameSession, name: string): Promise<void> {
-  await openMenu(session);
-  for (let down = 0; down < 3; down += 1) {
-    session.press("ArrowDown", "ArrowDown");
-    await session.advance(15);
-  }
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  session.press("ENTER", "Enter", name);
-  await session.advance(25);
-  session.press("ESC", "Escape");
-  await session.advance(15);
-}
-
-/** Open the stock menu's Equip screen and remove the right-hand item, as a player would. */
-async function unequipRightHandAtTheMenu(session: GameSession): Promise<void> {
-  await openMenu(session);
-  session.press("ArrowDown", "ArrowDown");
-  await session.advance(15);
-  session.press("ENTER", "Enter");
-  await session.advance(20);
-  session.press("ENTER", "Enter");
-  await session.advance(20);
-  for (let down = 0; down < 2; down += 1) {
-    session.press("ArrowDown", "ArrowDown");
-    await session.advance(15);
-  }
-  session.press("ENTER", "Enter");
-  await session.advance(20);
-  session.press("ENTER", "Enter");
-  await session.advance(30);
-  for (let press = 0; press < 4; press += 1) {
-    session.press("ESC", "Escape");
-    await session.advance(15);
-  }
-}
-
-/** Open the stock menu, choose Load, and load the save the list shows first. */
-async function loadAtTheMenu(session: GameSession): Promise<void> {
-  await openMenu(session);
-  for (let down = 0; down < 4; down += 1) {
-    session.press("ArrowDown", "ArrowDown");
-    await session.advance(15);
-  }
-  session.press("ENTER", "Enter");
-  await session.advance(20);
-  session.press("ENTER", "Enter");
-  await session.advance(40);
 }
 
 const OPENING_KEYS = ["demo_opening_done", "phone_msg_count", "phone_msg_1_from", "phone_msg_1_text", "phone_msg_2_from", "phone_msg_2_text", "phone_msg_3_from", "phone_msg_3_text", "quest_main_stage", "quest_main_title", "quest_main_objective"];
@@ -292,7 +224,7 @@ test("the wizard's Demo plays with real gear and a saved message; an edited line
   deepEqual(openingRecords(isolated), openingRecords(reopened));
 });
 
-test("gear, the Packed Lunch and the objective survive the stock menu's save and a load in a fresh session", async () => {
+test("gear, the Packed Lunch and the objective survive the phone's save and a load in a fresh session", async () => {
   const { host, mainPath } = await createDemo();
   const first = await boot(host, mainPath);
   await skipOpening(first);
@@ -325,8 +257,8 @@ test("gear, the Packed Lunch and the objective survive the stock menu's save and
   ok(Number(first.globals()["demo_mum_chats"]) > 0, `the banter conversation ran: ${JSON.stringify(first.drawnText())}`);
   equal(itemCount(first, "item/packed-lunch.itm"), 1, "still exactly one lunch");
   const savedChats = Number(first.globals()["demo_mum_chats"]);
-  await saveAtTheMenu(first, "s");
-  deepEqual((await first.blobs.list?.("saves", first.gameId)) ?? [], ["saved/s.sav"]);
+  await saveAtThePhone(first);
+  deepEqual((await first.blobs.list?.("saves", first.gameId)) ?? [], ["saved/phone-1.sav"]);
   const savedHash = first.savedStateHash();
   ok(savedHash !== null, "the save recorded the state it wrote");
 
@@ -345,11 +277,11 @@ test("gear, the Packed Lunch and the objective survive the stock menu's save and
   second.setGlobal("quest_main_objective", "PRE-LOAD OBJECTIVE");
   equal(second.globals()["phone_msg_1_text"], "PRE-LOAD MESSAGE that must be replaced");
   equal(openingRecords(second)["quest_main_title"], "PRE-LOAD TITLE");
-  // Unequip through the stock menu before Load, so restored equipment is observable rather than already present (#4577).
-  await unequipRightHandAtTheMenu(second);
-  deepEqual(second.state().inventory.equipment.map((entry) => entry.slot).sort(), ["body"], "the fresh session is unequipped through the stock menu");
+  // Unequip through the phone before Load, so restored equipment is observable rather than already present (#4577).
+  await unequipAtThePhone(second, "right-hand");
+  deepEqual(second.state().inventory.equipment.map((entry) => entry.slot).sort(), ["body"], "the fresh session is unequipped through the phone");
   equal(itemCount(second, "item/fencing-foil.itm"), 1, "the foil is back in the bag before Load");
-  await loadAtTheMenu(second);
+  await loadAtThePhone(second, "phone-1");
   ok(second.loadedStateHash() !== null, "the load reply was consumed");
   equal(second.loadedStateHash() === freshHash, false, "the loaded state differs from the fresh opening, so fields were replaced");
   assertHomeMusic(second, "a loaded game starts the home music");

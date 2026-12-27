@@ -2,7 +2,7 @@
 type: feature
 title: "Finish reusable terrain buildings and interiors"
 ticket: 3
-status: draft
+status: in-review
 risk: medium
 ---
 

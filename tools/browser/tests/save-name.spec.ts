@@ -19,7 +19,8 @@ test.describe.configure({ timeout: 120_000 });
 
 type PlayerWindow = Window & { __session?: LiveSession; __live?: { readonly error?: string }; __tkrDiagnostics?: () => boolean; __padButtons?: number[] };
 
-/** What the player can act on now. The stock menu draws on a surface, so its state is read from the running script. */
+/** What the player can act on now. The title and the phone publish their buttons; the title's Continue opens the stock
+ *  picker, which draws on a surface, so its state is read from the running script. */
 function game(page: Page) {
   return page.evaluate(() => {
     const { __session: session, __live: live } = window as PlayerWindow;
@@ -32,12 +33,10 @@ function game(page: Page) {
     return {
       board: session.boardKey(),
       openingDone: globals.find((item) => item.name.toLowerCase() === "demo_opening_done")?.value === 1,
-      titleFocus: engine.accessibilityTree().flatMap((surface) => surface.children.filter((item) => item.focused).map((item) => item.label)),
+      focused: engine.accessibilityTree().flatMap((surface) => surface.children.filter((item) => item.focused).map((item) => item.label)),
+      labels: engine.accessibilityTree().flatMap((surface) => surface.children.map((item) => item.label)),
       scripts: threads.reduce((count, item) => count + item.frames.length, 0),
       waitingFor: thread?.wait?.kind ?? null,
-      menuScreens: read("stockMenu.context.menu.screens.length"),
-      menuRow: read("stockMenu.context.menu.screens[0].selection"),
-      menuMessage: read("stockMenu.message"),
       firstSave: read("stockMenu.saveNames[0]"),
       prompt: engine.activeTextPrompt()?.question ?? null,
       drawnText: engine.drawList(0).commands.flatMap((command) => (command.kind === "text" ? [command.text] : [])),
@@ -45,7 +44,7 @@ function game(page: Page) {
   });
 }
 
-/** The menu drops a key that arrives before it listens, so each menu step also waits until it does. */
+/** The stock picker drops a key that arrives before it listens, so each of its steps also waits until it does. */
 const LISTENING = { waitingFor: "input.key" } as const;
 
 type Game = NonNullable<Awaited<ReturnType<typeof game>>>;
@@ -58,9 +57,9 @@ async function press(page: Page, key: string, expected: Partial<Game>): Promise<
 
 const exportDemo = async () => exportTitleProject(await createTitleProject());
 
-/** New Game, then Save, with New save selected. */
+/** New Game, then the phone's Save/Load, with New save focused. */
 async function reachNewSave(page: Page): Promise<void> {
-  await expect.poll(() => game(page), { timeout: 25_000 }).toMatchObject({ titleFocus: ["New Game"] });
+  await expect.poll(() => game(page), { timeout: 25_000 }).toMatchObject({ focused: ["New Game"] });
   await press(page, "Enter", { board: "boards/home.brd" });
   // Read through the opening's messages until the player is free to act.
   await expect(async () => {
@@ -68,11 +67,14 @@ async function reachNewSave(page: Page): Promise<void> {
     expect(await game(page)).toMatchObject({ openingDone: true, scripts: 0 });
   }).toPass({ timeout: 20_000, intervals: [250] });
 
-  await press(page, "Enter", { ...LISTENING, menuScreens: 1, menuRow: 0 });
-  for (const menuRow of [1, 2, 3]) await press(page, "ArrowDown", { ...LISTENING, menuRow });
-  // The list of saves takes over the menu's cursor, so it starts again at the first row.
-  await press(page, "Enter", { ...LISTENING, menuRow: 0 });
+  await press(page, "Enter", { focused: ["Messages"] });
+  for (const button of ["Quests", "Party", "Items", "Equipment", "Save/Load"]) await press(page, "ArrowDown", { focused: [button] });
+  await press(page, "Enter", { focused: ["Save game"] });
+  await press(page, "Enter", { focused: ["New save"] });
 }
+
+/** The labels on screen include the phone's note. */
+const said = (note: string) => ({ labels: expect.arrayContaining([note]) as unknown as string[] });
 
 /** A new game saved with a typed name, confirmed with Enter in the field or Space on its OK button. */
 async function saveWithName(page: Page, confirm: "Enter" | "Space"): Promise<void> {
@@ -90,17 +92,17 @@ async function saveWithName(page: Page, confirm: "Enter" | "Space"): Promise<voi
   await page.keyboard.type("My save 1");
   await expect(field).toHaveValue("My save 1");
   if (confirm === "Space") await page.getByRole("dialog").getByRole("button", { name: "OK" }).focus();
-  await press(page, confirm, { prompt: null, menuMessage: "Saved My save 1" });
+  await press(page, confirm, { prompt: null, ...said("Saved as My save 1.") });
   await expect(field).toHaveCount(0);
 }
 
 /** From a fresh title screen, Continue lists the save by name and loads it. */
 async function continueSave(page: Page): Promise<void> {
-  await expect.poll(() => game(page), { timeout: 25_000 }).toMatchObject({ titleFocus: ["New Game"] });
-  await press(page, "ArrowRight", { titleFocus: ["Continue"] });
+  await expect.poll(() => game(page), { timeout: 25_000 }).toMatchObject({ focused: ["New Game"] });
+  await press(page, "ArrowRight", { focused: ["Continue"] });
   await press(page, "Enter", { ...LISTENING, firstSave: "my save 1" });
-  // The save was made inside the menu, so the menu comes back, without the answered prompt over it.
-  await press(page, "Enter", { board: "boards/home.brd", openingDone: true, menuMessage: "Saved My save 1", prompt: null, drawnText: [] });
+  // The save was made inside the phone, so the phone comes back, without the answered prompt over it.
+  await press(page, "Enter", { board: "boards/home.brd", openingDone: true, prompt: null, drawnText: [], ...said("Saved as My save 1.") });
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
@@ -155,16 +157,15 @@ test.describe("browser player", () => {
 
     await button(1);
     await expect(field).toHaveCount(0);
-    await expect.poll(() => game(page)).toMatchObject({ ...LISTENING, prompt: null, menuRow: 3 });
-    expect((await game(page))?.menuMessage).not.toContain("Saved");
+    await expect.poll(() => game(page)).toMatchObject({ prompt: null, focused: ["New save"] });
+    expect((await game(page))?.labels.join()).not.toContain("Saved");
 
-    // Cancelling goes back to the menu, with Save still selected.
-    await press(page, "Enter", { ...LISTENING, menuRow: 0 });
+    // Cancelling goes back to the phone, with New save still focused.
     await press(page, "Enter", { prompt: "Save name" });
     await expect(field).toBeFocused();
     await page.keyboard.type("Pad save");
     await button(0);
-    await expect.poll(() => game(page)).toMatchObject({ prompt: null, menuMessage: "Saved Pad save" });
+    await expect.poll(() => game(page)).toMatchObject({ prompt: null, ...said("Saved as Pad save.") });
     await expect(field).toHaveCount(0);
   });
 });

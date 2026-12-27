@@ -2,7 +2,7 @@
 type: feature
 title: "Finish reusable props icons and effects"
 ticket: 5
-status: in-progress
+status: in-review
 risk: medium
 ---
 

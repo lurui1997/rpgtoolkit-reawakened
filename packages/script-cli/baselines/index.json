@@ -244,7 +244,7 @@
                   "col": 1,
                   "endCol": 14,
                   "file": "<inline>",
-                  "line": 9
+                  "line": 12
                 },
                 "written": "registerplugin"
               },
@@ -253,48 +253,96 @@
                 "file": null,
                 "name": "executeprogram",
                 "pos": {
-                  "col": 20,
-                  "endCol": 33,
-                  "file": "<inline>",
-                  "line": 14
-                },
-                "written": "executeprogram"
-              },
-              {
-                "arity": 2,
-                "file": null,
-                "name": "executeprogram",
-                "pos": {
-                  "col": 20,
-                  "endCol": 33,
+                  "col": 29,
+                  "endCol": 42,
                   "file": "<inline>",
                   "line": 17
                 },
                 "written": "executeprogram"
               },
               {
-                "arity": 2,
+                "arity": 1,
                 "file": null,
-                "name": "executeprogram",
+                "name": "delay",
                 "pos": {
-                  "col": 20,
-                  "endCol": 33,
+                  "col": 13,
+                  "endCol": 17,
                   "file": "<inline>",
-                  "line": 20
+                  "line": 18
                 },
-                "written": "executeprogram"
+                "written": "delay"
               },
               {
                 "arity": 2,
                 "file": null,
                 "name": "executeprogram",
                 "pos": {
-                  "col": 20,
-                  "endCol": 33,
+                  "col": 29,
+                  "endCol": 42,
+                  "file": "<inline>",
+                  "line": 22
+                },
+                "written": "executeprogram"
+              },
+              {
+                "arity": 1,
+                "file": null,
+                "name": "delay",
+                "pos": {
+                  "col": 13,
+                  "endCol": 17,
                   "file": "<inline>",
                   "line": 23
                 },
+                "written": "delay"
+              },
+              {
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
+                "pos": {
+                  "col": 29,
+                  "endCol": 42,
+                  "file": "<inline>",
+                  "line": 27
+                },
                 "written": "executeprogram"
+              },
+              {
+                "arity": 1,
+                "file": null,
+                "name": "delay",
+                "pos": {
+                  "col": 13,
+                  "endCol": 17,
+                  "file": "<inline>",
+                  "line": 28
+                },
+                "written": "delay"
+              },
+              {
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
+                "pos": {
+                  "col": 29,
+                  "endCol": 42,
+                  "file": "<inline>",
+                  "line": 32
+                },
+                "written": "executeprogram"
+              },
+              {
+                "arity": 1,
+                "file": null,
+                "name": "delay",
+                "pos": {
+                  "col": 13,
+                  "endCol": 17,
+                  "file": "<inline>",
+                  "line": 33
+                },
+                "written": "delay"
               }
             ],
             "classes": [],
@@ -313,23 +361,23 @@
             ],
             "references": [
               {
-                "kind": "read",
-                "name": "context",
+                "kind": "decl",
+                "name": "result",
                 "pos": {
-                  "col": 52,
-                  "endCol": 58,
+                  "col": 13,
+                  "endCol": 17,
                   "file": "<inline>",
-                  "line": 14
+                  "line": 17
                 },
-                "scope": null,
-                "written": "context"
+                "scope": "local",
+                "written": "local"
               },
               {
                 "kind": "read",
                 "name": "context",
                 "pos": {
-                  "col": 52,
-                  "endCol": 58,
+                  "col": 61,
+                  "endCol": 67,
                   "file": "<inline>",
                   "line": 17
                 },
@@ -337,28 +385,172 @@
                 "written": "context"
               },
               {
-                "kind": "read",
-                "name": "context",
+                "kind": "store",
+                "name": null,
                 "pos": {
-                  "col": 52,
-                  "endCol": 58,
+                  "col": 27,
+                  "endCol": 27,
                   "file": "<inline>",
-                  "line": 20
+                  "line": 17
                 },
                 "scope": null,
-                "written": "context"
+                "written": null
+              },
+              {
+                "kind": "read",
+                "name": "result",
+                "pos": {
+                  "col": 20,
+                  "endCol": 25,
+                  "file": "<inline>",
+                  "line": 19
+                },
+                "scope": null,
+                "written": "result"
+              },
+              {
+                "kind": "decl",
+                "name": "result",
+                "pos": {
+                  "col": 13,
+                  "endCol": 17,
+                  "file": "<inline>",
+                  "line": 22
+                },
+                "scope": "local",
+                "written": "local"
               },
               {
                 "kind": "read",
                 "name": "context",
                 "pos": {
-                  "col": 52,
-                  "endCol": 58,
+                  "col": 61,
+                  "endCol": 67,
                   "file": "<inline>",
-                  "line": 23
+                  "line": 22
                 },
                 "scope": null,
                 "written": "context"
+              },
+              {
+                "kind": "store",
+                "name": null,
+                "pos": {
+                  "col": 27,
+                  "endCol": 27,
+                  "file": "<inline>",
+                  "line": 22
+                },
+                "scope": null,
+                "written": null
+              },
+              {
+                "kind": "read",
+                "name": "result",
+                "pos": {
+                  "col": 20,
+                  "endCol": 25,
+                  "file": "<inline>",
+                  "line": 24
+                },
+                "scope": null,
+                "written": "result"
+              },
+              {
+                "kind": "decl",
+                "name": "result",
+                "pos": {
+                  "col": 13,
+                  "endCol": 17,
+                  "file": "<inline>",
+                  "line": 27
+                },
+                "scope": "local",
+                "written": "local"
+              },
+              {
+                "kind": "read",
+                "name": "context",
+                "pos": {
+                  "col": 61,
+                  "endCol": 67,
+                  "file": "<inline>",
+                  "line": 27
+                },
+                "scope": null,
+                "written": "context"
+              },
+              {
+                "kind": "store",
+                "name": null,
+                "pos": {
+                  "col": 27,
+                  "endCol": 27,
+                  "file": "<inline>",
+                  "line": 27
+                },
+                "scope": null,
+                "written": null
+              },
+              {
+                "kind": "read",
+                "name": "result",
+                "pos": {
+                  "col": 20,
+                  "endCol": 25,
+                  "file": "<inline>",
+                  "line": 29
+                },
+                "scope": null,
+                "written": "result"
+              },
+              {
+                "kind": "decl",
+                "name": "result",
+                "pos": {
+                  "col": 13,
+                  "endCol": 17,
+                  "file": "<inline>",
+                  "line": 32
+                },
+                "scope": "local",
+                "written": "local"
+              },
+              {
+                "kind": "read",
+                "name": "context",
+                "pos": {
+                  "col": 61,
+                  "endCol": 67,
+                  "file": "<inline>",
+                  "line": 32
+                },
+                "scope": null,
+                "written": "context"
+              },
+              {
+                "kind": "store",
+                "name": null,
+                "pos": {
+                  "col": 27,
+                  "endCol": 27,
+                  "file": "<inline>",
+                  "line": 32
+                },
+                "scope": null,
+                "written": null
+              },
+              {
+                "kind": "read",
+                "name": "result",
+                "pos": {
+                  "col": 20,
+                  "endCol": 25,
+                  "file": "<inline>",
+                  "line": 34
+                },
+                "scope": null,
+                "written": "result"
               }
             ],
             "startup": []

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { BinaryReader, loadPackage, readDistributionManifest, readMainFile, utf8Decode, type AudioTrackState, type GameState } from "@tk-reawakened/core";
 import { createTitleProject, exportTitleProject, type TitleProject } from "../title-project.ts";
 import { startGameSession, type GameSession } from "@tk-reawakened/runner-harness";
+import { saveAtThePhone } from "./demo-phone.ts";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const SUPPLIED = join(repoRoot, "docs", "design", "basic-demo-title");
@@ -106,37 +107,6 @@ async function skipOpening(session: GameSession): Promise<void> {
     await session.advance(20);
   }
   await session.advance(20);
-}
-
-async function openMenu(session: GameSession): Promise<void> {
-  for (let press = 0; press < 12 && session.menuScreens() > 0; press += 1) {
-    session.press("ESC", "Escape");
-    await session.advance(10);
-  }
-  for (let press = 0; press < 12 && session.menuScreens() === 0; press += 1) {
-    session.press("ENTER", "Enter");
-    await session.advance(15);
-  }
-  while (session.menuScreens() > 1) {
-    session.press("ESC", "Escape");
-    await session.advance(15);
-  }
-}
-
-async function saveAtTheMenu(session: GameSession, name: string): Promise<void> {
-  await openMenu(session);
-  for (let down = 0; down < 3; down += 1) {
-    session.press("ArrowDown", "ArrowDown");
-    await session.advance(15);
-  }
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  session.press("ENTER", "Enter");
-  await session.advance(15);
-  session.press("ENTER", "Enter", name);
-  await session.advance(25);
-  session.press("ESC", "Escape");
-  await session.advance(15);
 }
 
 test("the wizard boots immediately usable stationary controls and the original native video declaration", async () => {
@@ -238,8 +208,8 @@ test("Continue offers a save through the normal picker and Load, and a corrupt s
   await newGame(played);
   await skipOpening(played);
   played.setGlobal("title_load_probe", 1);
-  await saveAtTheMenu(played, "s");
-  deepEqual((await played.blobs.list?.("saves", played.gameId)) ?? [], ["saved/s.sav"]);
+  await saveAtThePhone(played);
+  deepEqual((await played.blobs.list?.("saves", played.gameId)) ?? [], ["saved/phone-1.sav"]);
 
   // A second session sees the save listed, enables Continue, and loads it over the fresh title.
   const second = await boot(first.files, first.mainPath, played.blobs);
@@ -339,7 +309,7 @@ test("the loaded board's enter drawing survives the enter program returning and 
   await played.advance(30);
   equal(played.globals()["enter_drew"], 1, "the enter program ran and drew");
   played.setGlobal("demo_opening_done", 0);
-  await saveAtTheMenu(played, "s");
+  await saveAtThePhone(played);
 
   const second = await boot(files, mainPath, played.blobs);
   await second.advance(20);

@@ -70,6 +70,7 @@ const editorShell = [
 // build time (ADR 0036, #5072). Raising the limit is deliberate: say in the pull request why the download should grow.
 // Selected-folder Git needs the bundled Buffer polyfill; 53.5 MB kept the offline shell below its prior cap plus 1% headroom.
 // Naming scene elements (#3188) found 19 kB of that left and adds 22 kB of editor code and styles, so the cap is 53.6 MB.
+// BASIC DEMO's phone menu program (#4386) adds about 42 kB more to the bundled Demo, which a new project must have offline.
 const EDITOR_SHELL_LIMIT_BYTES = 53_600_000;
 const editorShellBytes = editorShell.reduce((sum, path) => sum + statSync(join(here, "editor-web", path)).size, 0);
 if (editorShellBytes > EDITOR_SHELL_LIMIT_BYTES) {

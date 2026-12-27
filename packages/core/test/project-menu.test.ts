@@ -86,3 +86,14 @@ test("the program runs only when the package is listed after stock_menu", () => 
     equal(state.vm.globals.screens ?? "", "", packages.join(","));
   }
 });
+
+test("the screen still owns input on the tick of the press that closes it", () => {
+  const session = boot({ startup: "mainmenu()\nafter = 1\n" });
+  session.pump((current) => current.menu.screens.length === 1);
+  const tick = session.state().time.tick;
+  session.advance(1, [{ tick, event: { kind: "key", name: "ESC", code: "Escape", char: null, down: true } }]);
+  // Esc also counts as the activation key: a program that had already returned would let the board act on this press.
+  equal(session.state().vm.globals.after ?? 0, 0);
+  session.advance(3);
+  equal(session.state().vm.globals.after, 1);
+});

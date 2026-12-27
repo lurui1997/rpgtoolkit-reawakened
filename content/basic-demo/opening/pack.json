@@ -2,7 +2,7 @@
   "schema": "tkr.content-pack",
   "schemaVersion": 1,
   "id": "basic-demo-opening",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "kind": "demo",
   "title": "BASIC DEMO! adventure",
   "summary": "Playable six-board adventure across home, hometown, shop, woodland, rival clubhouse, and display room with Pip, visible battles, specials, gear, quests, music, and defeat handler.",
@@ -3094,6 +3094,13 @@
       "source": "authored-programs"
     },
     {
+      "path": "Prg/game-menu.prg",
+      "bytes": 31492,
+      "sha256": "e9ff717ecd1d030062b0b326c21421ee3db1c0450de7ed33df0503b48b79b2bd",
+      "purpose": "Rowan's phone: the game menu with messages, quests, party, items, equipment, saves and settings.",
+      "source": "authored-programs"
+    },
+    {
       "path": "Prg/game-over.prg",
       "bytes": 2114,
       "sha256": "16e275d7cbd04252f0f07c453f32ca1e0cadb53a126413811fb197ccbe5067b8",
@@ -3234,7 +3241,12 @@
     "menuPlugin": "tk3menu.dll",
     "fightPlugin": "tk3fight.dll",
     "gameOverPrg": "game-over.prg",
-    "fightingDisabled": 1
+    "fightingDisabled": 1,
+    "packagePlugins": [
+      "stock_battle",
+      "stock_menu",
+      "game_menu"
+    ]
   },
   "state": [
     {

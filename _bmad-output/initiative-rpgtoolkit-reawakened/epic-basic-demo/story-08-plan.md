@@ -2,7 +2,7 @@
 type: feature
 title: "Implement the phone as the actual game menu"
 ticket: 8
-status: draft
+status: in-review
 risk: high
 ---
 
@@ -28,8 +28,10 @@ The entry's exact `after` list is authoritative. Rebaseline providers before sta
 
 ## Verification approach
 
-Use focused tests of the changed behaviour and callers, authored data from the contract, and paced real-host proofs for changed UI. Every new test stays under the one-second rule or records the required exception. For high-risk file/state changes, independent review and failure-path host proof are the additional gate. No test or host proof has run for this unimplemented story.
+Use focused tests of the changed behaviour and callers, authored data from the contract, and paced real-host proofs for changed UI. Every new test stays under the one-second rule or records the required exception. For high-risk file/state changes, independent review and failure-path host proof are the additional gate. The focused proof is `tools/editor-vscode-test/test/starter-phone.test.ts`; the older story tests now save, load and change equipment through the phone.
 
 ## Design authority
 
 Jensen authorized autonomous recommendations, design decisions, publication and reviewed merges during inception. No creative approval checkpoint is pending; unavailable credentials, reuse rights or genuinely unsupported provider contracts remain explicit blockers, not permission for a fallback.
+
+Host proof, 2026-12-26: in the production browser editor, a new BASIC DEMO project opened the phone with the menu key, read Messages, saved, loaded and closed it (pointer and keyboard). The walk ran before the review fixes to item focus, failed saves, long names and Gold, which the focused test covers.
