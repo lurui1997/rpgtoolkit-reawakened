@@ -21,7 +21,7 @@ Every screen has the same header (its title and Back) over a reading panel. Text
 | Messages | `phone_msg_1` to `phone_msg_<phone_msg_count>`: sender and text, newest last. | None. |
 | Quests | `quest_main_title$` and `quest_main_objective$`; before the first objective, a line saying there is none. The herb errand appears once offered. | None. |
 | Party | Each member's level, HP, SMP and special moves with their description. A move the menu can use has Use. | The move's program. |
-| Items | Each held item and its count. Choosing one offers Use (then a member), Info and Drop. A key item cannot be dropped. | `inventory.use`, `inventory.removeItem`. |
+| Items | The party's gold, then each held item and its count. Choosing one offers Use (then a member), Info and Drop, with Use focused. A key item cannot be dropped. | `inventory.use`, `inventory.removeItem`. |
 | Equipment | Each member, then their slots, then the items that fit, with Remove for a filled slot. | `inventory.replace`, `inventory.removeEquipment`. |
 | Save/Load | Save to a new or existing slot, load a slot, and Quit. Save is unavailable on a board that forbids saving. | `save`, `load`, `quitGame`. |
 | Settings | The shared settings entries and Reset to Defaults. | The shared `settings` owner. |
@@ -30,8 +30,8 @@ Refused actions show the owner's message and change nothing. The phone keeps no 
 
 ## Confirmations and failures
 
-Overwriting a save, loading a save and quitting each ask first, with No focused every time the question opens. No, and Cancel, keep the game as it is. A load that fails keeps the game and says so. A successful load replaces the game. A save made in the phone resumes on the phone's Save/Load screen, where it was made.
+Overwriting a save, loading a save and quitting each ask first, with No focused every time the question opens. No, and Cancel, keep the game as it is. A load that fails keeps the game and says so, and a save is reported as made only when it was written. A successful load replaces the game. A save made in the phone resumes on the phone's Save/Load screen, where it was made.
 
 ## Verification
 
-Keyboard and pointer reach the same actions. A focused test opens the phone from the home board, reads the real opening's message and objective, equips and uses real items, saves, loads across a changed game, cancels a load and changes a shared setting. A browser check does the same walk in the web player.
+Keyboard and pointer reach the same actions. A focused test opens the phone from the home board, reads the real opening's message and objective, equips and uses real items, saves, loads across a changed game, cancels a load and changes a shared setting.

@@ -6,7 +6,7 @@
 // Each screen is a list of blocks (lines of text and buttons) built from the game's state when something changes, then
 // split into pages. Buttons are ordinary UI items, so keyboard, controller and pointer work the same way.
 
-local(phone) = { view: "home", first: "home", done: 0, dirty: 1, note: "", page: 0, member: 0, stack: 0, askFocus: 0 }
+local(phone) = { view: "home", first: "home", done: 0, dirty: 1, note: "", page: 0, member: 0, stack: 0, focus: "" }
 local(page) = {}
 local(box) = {}
 local(act)
@@ -172,18 +172,18 @@ method phonePublish(phone, page, box)
         uiitem(item.label, item.options)
     }
     uiend()
-    // A screen remembers its focus, and a question must always open on No.
-    if (phone.askFocus == 1)
+    // A screen remembers its focus. A question must always open on No, and an item on Use rather than Drop.
+    if (phone.focus != "")
     {
         for (i = 0; i < page.shown; i = i + 1)
         {
             item = page.items[i]
-            if (item.id == "no")
+            if (item.id == phone.focus)
             {
                 uifocus(i)
                 if (uiselection() == i)
                 {
-                    phone.askFocus = 0
+                    phone.focus = ""
                 }
             }
         }
@@ -218,6 +218,7 @@ method phoneRead(phone, page, box)
             all = all + block.text + " "
         }
     }
+    all = all + phone.note
     if (all != "")
     {
         page.items[0] = { id: "text", label: all, options: { id: "text", role: "text", enabled: 0, bounds: { x: box.x + 14, y: box.y + 48, w: box.w - 28, h: box.h - 108 } } }
@@ -247,8 +248,14 @@ method phoneDraw(phone, page, box)
     fillrect(box.x + 6, box.y + 6, box.x + box.w - 7, box.y + box.h - 7, box.buffer)
     phoneInk(box, 150, 160, 200, 255)
     drawrect(box.x, box.y, box.x + box.w - 1, box.y + box.h - 1, box.buffer)
+    label = page.title
+    fontsize(20)
+    while (len(label) > 1 && gettextwidth(label) > box.w - 118)
+    {
+        label = left(label, len(label) - 1)
+    }
     phoneInk(box, 244, 245, 255, 255)
-    phoneWrite(box, box.x + 18, box.y + 14, page.title, 20)
+    phoneWrite(box, box.x + 18, box.y + 14, label, 20)
     if (phone.note != "")
     {
         phoneInk(box, 255, 216, 134, 255)
@@ -582,6 +589,7 @@ method phoneItems(phone, page, box, context)
     }
     if (phone.view == "items")
     {
+        phoneLine(page, "Gold " + context.inventory.gold)
         for (i = 0; i < items.length; i = i + 1)
         {
             if (items[i].quantity > 0)
@@ -596,7 +604,9 @@ method phoneItems(phone, page, box, context)
         }
         return 0
     }
-    page.title = entry.handle
+    // The name is a line of the screen, where a long one can wrap.
+    page.title = "Item"
+    phoneText(page, box, entry.handle)
     if (phone.view == "item")
     {
         phoneRow(page, "use", "Use", "x" + entry.quantity, 1)
@@ -606,14 +616,8 @@ method phoneItems(phone, page, box, context)
     if (phone.view == "info")
     {
         data = menuitemdata(entry.source)
-        if (data.description == "")
-        {
-            phoneText(page, box, entry.handle)
-        }
-        else
-        {
-            phoneText(page, box, data.description)
-        }
+        phoneLine(page, "")
+        phoneText(page, box, data.description)
     }
     if (phone.view == "who")
     {
@@ -878,6 +882,7 @@ method phoneSettings(page)
 method phoneGo(phone, view)
 {
     phone.view = view
+    phone.focus = ""
     phone.page = 0
     phone.note = ""
     phone.dirty = 1
@@ -929,15 +934,15 @@ method phoneAsk(phone, question, yes, name)
     phone.question = question
     phone.yes = yes
     phone.file = name
-    phone.askFocus = 1
+    phone.focus = "no"
 }
 
 method phoneSave(phone, name)
 {
-    save(name)
+    local(saved) = save(name)
     // A save made here loads back to this point, so say only what stays true then.
     phoneGo(phone, "saves")
-    if (phoneHasSave(name) == 1)
+    if (saved == 1)
     {
         phone.note = "Saved as " + name + "."
     }
@@ -1007,6 +1012,7 @@ method phonePress(phone, context, id)
     {
         phone.stack = castnum(arg)
         phoneGo(phone, "item")
+        phone.focus = "use"
     }
     if (kind == "use")
     {

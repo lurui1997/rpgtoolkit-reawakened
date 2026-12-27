@@ -124,6 +124,8 @@ async function potion(action: "use" | "drop"): Promise<void> {
 }
 
 test("using a Health Potion spends one", async () => {
+  match(text(await tap("go:items", "items")), new RegExp(`Gold ${game.state().inventory.gold}`));
+  await tap("back", "home");
   equal(potions(), 3);
   await potion("use");
   await tap("who:1", "items");
@@ -138,6 +140,29 @@ test("a save is made from the phone, and the game then changes", async () => {
   await tap("back", "home");
   await potion("drop");
   equal(potions(), 1);
+  await tap("back", "home");
+});
+
+test("an item opens on Use, even after the last one was dropped", async () => {
+  const held = await tap("go:items", "items");
+  await tap(held.find((item) => item.label === "Health Potion")!.id, "item");
+  await key("SPACE", "Space"); // chooses whatever has the focus
+  await shown("who");
+  equal(potions(), 1);
+  await tap("back", "item");
+  await tap("back", "items");
+  await tap("back", "home");
+});
+
+test("a save that cannot be written is not reported as made", async () => {
+  const write = game.blobs.write;
+  game.blobs.write = async () => false;
+  await tap("go:saves", "saves");
+  await tap("go:savepick", "savepick");
+  await tap("over:phone-1", "confirm");
+  const after = await tap("yes", "saves");
+  game.blobs.write = write;
+  equal(text(after), "The game could not be saved.");
   await tap("back", "home");
 });
 
