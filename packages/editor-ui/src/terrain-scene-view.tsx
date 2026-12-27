@@ -1,8 +1,9 @@
-import { placeScenePackAsset, placementPointForCell, type BoardPicture, type Scene, type SceneTerrainCellTile, type TilesetCurationPort } from "@tk-reawakened/editor-model";
-import { defineCommands } from "@tk-reawakened/editor-model";
+import { defineCommands, findTerrainScenePack, placeScenePackAsset, placementPointForCell, sceneElements, type BoardPicture, type Scene, type SceneElement, type SceneTerrainCellTile, type TilesetCurationPort } from "@tk-reawakened/editor-model";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { beginBrowserSelectionIntent, type BrowserSelectionIntent } from "./brush.ts";
 import { CommandButton, CommandScope, useEditorCommands } from "./command-scope.tsx";
+import { shownName } from "./named-label.tsx";
+import { useSceneElements, type SceneElementKey, type SceneElementPort } from "./scene-elements.tsx";
 import { ScenePackPlacementEditor } from "./scene-pack-placement.tsx";
 import type { NativeSceneBrushPort, NativeRegionBrushSelection } from "./native-region-brush-port.ts";
 import type { TerrainSceneAssets, TerrainSceneAssetSource } from "./terrain-assets.ts";
@@ -15,6 +16,10 @@ export interface TerrainSceneViewProps {
   readonly assets: TerrainSceneAssetSource;
   readonly onRefreshAssets?: () => void;
   readonly onOpenAsset?: (path: string) => void;
+  /** Friendly names for this scene's elements; without it the element list is not shown. */
+  readonly elements?: SceneElementPort;
+  /** Open a file an element links to, by its project path. */
+  readonly onOpenLinked?: (path: string) => void;
   readonly nativeBrushes: NativeSceneBrushPort | null;
   readonly curationPort: TilesetCurationPort | null;
   readonly onCurateTileset: ((path: string) => void) | null;
@@ -95,7 +100,7 @@ const NATIVE_BRUSH_COMMANDS = defineCommands<NativeBrushCommandContext>([
     enabled: (context) => context.canCurate || "Choose an inventoried native tileset and ensure the host curator is available", run: (context) => context.curate() },
 ]);
 
-export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, nativeBrushes, curationPort, onCurateTileset, onChange, onSave, onPreview, onRun, disabled = false }: TerrainSceneViewProps) {
+export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, nativeBrushes, curationPort, onCurateTileset, onChange, onSave, onPreview, onRun, disabled = false, elements: elementPort, onOpenLinked }: TerrainSceneViewProps) {
   const snapshot = useDocumentSnapshot(assets);
   const { tilesets, assetTiles, packs, problems = [] } = snapshot;
   const compatiblePacks = packs.filter((entry) => entry.external !== true && entry.projection === scene.projection);
@@ -329,6 +334,46 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
     stamp: stampNative,
   };
   const nativeCommands = useEditorCommands(NATIVE_BRUSH_COMMANDS, nativeCommandContext);
+  const listed = useMemo(() => sceneElements(scene), [scene]);
+  const [selection, setSelection] = useState<SceneElementKey | null>(null);
+  const [canvasCell, setCanvasCell] = useState<Point | null>(null);
+  const regionElement = (id: string | undefined): SceneElement | null => listed.find((element) => element.list === "terrainRegions" && element.id === id) ?? null;
+  /** One selection for the element list, the region and placement fields and the canvas. */
+  const selectElement = (element: SceneElement): void => {
+    setSelection({ list: element.list, index: element.index, id: element.id });
+    if (element.list === "placedPacks") setPlacementId(element.id ?? "");
+    if (element.list === "terrainRegions") {
+      if (element.floor !== activeFloor) setAnchor(null);
+      setFloorId(element.floor);
+      setSelectedId(element.id ?? "");
+    }
+  };
+  const selectRegion = (id: string): void => {
+    setSelectedId(id);
+    setSelection(id === "" ? null : { list: "terrainRegions", index: -1, id });
+  };
+  const selectPlacement = (instanceId: string): void => {
+    setPlacementId(instanceId);
+    setSelection(instanceId === "" ? null : { list: "placedPacks", index: -1, id: instanceId });
+  };
+  const elementView = useSceneElements({
+    elements: listed,
+    port: elementPort,
+    disabled,
+    selection,
+    onSelect: selectElement,
+    canvas: canvasCell === null ? null : regionElement([...regions].reverse().find((region) => region.floor === activeFloor && contains(region, canvasCell[0], canvasCell[1]))?.id),
+    revision: snapshot,
+    opener: (element) => {
+      if (element.link === null) return "This element uses no file";
+      if (element.link.role === "pack") {
+        const pack = findTerrainScenePack(packs, element.link.reference);
+        return pack === null || onOpenAsset === undefined ? "Its pack is missing or cannot be opened here" : () => onOpenAsset(pack.path);
+      }
+      const path = elementPort?.linkedPath(element.link) ?? null;
+      return path === null || onOpenLinked === undefined ? "No editor opens this file" : () => onOpenLinked(path);
+    },
+  });
   if (curatingPath !== null && curationPort !== null) {
     return <TilesetCurationPanel port={curationPort} initialRequest={{ action: "open", path: curatingPath }} onClose={() => setCuratingPath(null)} onPublished={() => onRefreshAssets?.()} />;
   }
@@ -352,12 +397,12 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
       if (at === null) return;
       const placed = placeScenePackAsset(scene, { pack: packPath, asset: asset.id, floor: activeFloor }, at.x, at.y);
       onChange(placed.scene);
-      setPlacementId(placed.instanceId);
+      selectPlacement(placed.instanceId);
       return;
     }
     if (tool === "select") {
       const hit = [...regions].reverse().find((region) => region.floor === activeFloor && contains(region, x, y));
-      setSelectedId(hit?.id ?? "");
+      selectRegion(hit?.id ?? "");
       return;
     }
     if (tool === "tile" || tool === "empty" || tool === "clear") {
@@ -383,11 +428,12 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
       const id = newRegionId(regions);
       const region: SceneTerrainRegion = { id, floor: activeFloor, terrain: { tileset: tileset.path, terrain: terrain.id }, coverage };
       onChange({ ...scene, terrainRegions: [...regions, region] });
-      setSelectedId(id);
+      selectRegion(id);
     }
   };
 
   return <CommandScope as="section" class="tkr-board-properties" aria-label="Scene terrain editor" data-tkr-editor="Scene terrain" commands={nativeCommands}>
+    <CommandScope commands={elementView.commands} class="tkr-scene-element-scope">
     <h2>Scene terrain</h2>
     <div>
       {onSave !== undefined && <CommandButton command="terrain.save" data-editor-save="true">Save</CommandButton>}
@@ -428,10 +474,11 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
       </figure>}
       <p role="status" aria-live="polite">{nativeMessage || (nativeBusy ? "Preparing native region brush…" : "")}</p>
     </section>}
+    {elementView.panel}
     <label>Floor <select value={activeFloor} disabled={disabled} onChange={(event) => {
       invalidateStamp("Stamp cancelled because the floor changed.");
       setFloorId(event.currentTarget.value);
-      setSelectedId("");
+      selectRegion("");
       setAnchor(null);
     }}>
       {scene.floors.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}
@@ -464,7 +511,7 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
         ? <p role="note">Missing role assignments: {terrain.roles.missing.join("; ")}. Painting these neighbourhoods is reported when the scene is built; nothing is replaced.</p>
         : <p>Every neighbourhood has a tile.</p>}
     </section> : null}
-    <label>Region <select value={selected?.id ?? ""} disabled={disabled} onChange={(event) => { setSelectedId(event.currentTarget.value); setAnchor(null); }}>
+    <label>Region <select value={selected?.id ?? ""} disabled={disabled} onChange={(event) => { selectRegion(event.currentTarget.value); setAnchor(null); }}>
       <option value="">No region selected</option>{regions.filter((region) => region.floor === activeFloor).map((region) => <option key={region.id} value={region.id}>{region.presentation?.friendlyName ?? region.label ?? region.id}</option>)}
     </select></label>
     <label>Manual tile <select data-tkr-manual-tile="true" value={String(tileIndex)} disabled={disabled || assetTiles.length === 0} onChange={(event) => {
@@ -486,7 +533,7 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
       packs={packs}
       activeFloor={activeFloor}
       placementId={placementId}
-      onSelect={setPlacementId}
+      onSelect={selectPlacement}
       packPath={packPath}
       assetId={packAsset}
       onPackChange={choosePack}
@@ -504,18 +551,21 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
           {Array.from({ length: width }, (_, x) => {
             const owner = [...regions].reverse().find((region) => region.floor === activeFloor && contains(region, x, y));
             const override = overrides.find((entry) => entry.floor === activeFloor && entry.cell[0] === x && entry.cell[1] === y);
-            const description = override !== undefined ? ("tile" in override.tile ? `tile ${override.tile.tile}` : "legacy" in override.tile ? `tile ${override.tile.legacy}` : "empty override") : owner === undefined ? "base" : `terrain ${owner.terrain.terrain}, region ${owner.id}`;
+            const named = owner?.presentation?.friendlyName ?? owner?.label;
+            const description = override !== undefined ? ("tile" in override.tile ? `tile ${override.tile.tile}` : "legacy" in override.tile ? `tile ${override.tile.legacy}` : "empty override") : owner === undefined ? "base" : `${named === undefined ? "" : `${named}, `}terrain ${owner.terrain.terrain}, region ${owner.id}`;
             return <td key={x} role="gridcell"><button type="button" data-editor-commands="exclude" disabled={disabled} aria-label={`Cell ${x}, ${y}: ${description}`} aria-pressed={selected !== undefined && owner?.id === selected.id} title={description} data-scene-cell-x={x} data-scene-cell-y={y}
-              onFocus={() => setNativeCellFocused(true)}
+              onFocus={() => { setNativeCellFocused(true); setCanvasCell([x, y]); }}
               onBlur={(event) => {
                 // Keep the command listed while the palette owns focus; all other exits clear cell availability.
-                if (!(event.relatedTarget instanceof Element) || event.relatedTarget.closest(".tkr-command-palette-overlay") === null) setNativeCellFocused(false);
+                if (!(event.relatedTarget instanceof Element) || event.relatedTarget.closest(".tkr-command-palette-overlay") === null) { setNativeCellFocused(false); setCanvasCell(null); }
               }}
               onClick={() => clickCell(x, y)}>{override !== undefined ? ("tile" in override.tile || "legacy" in override.tile ? "T" : "∅") : owner === undefined ? "·" : owner.id === selected?.id ? "■" : "▧"}</button></td>;
           })}
         </tr>)}
       </tbody></table>
     </div>
+    {elementView.dialog}
+    </CommandScope>
   </CommandScope>;
 }
 

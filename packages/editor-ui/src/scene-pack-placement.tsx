@@ -1,6 +1,7 @@
 import { copyScenePackPlacement, defineCommands, findTerrainScenePack, moveScenePackPlacement, placeScenePackAsset, removeScenePackPlacement, scenePackPlacementMissing, type Scene, type TerrainScenePack } from "@tk-reawakened/editor-model";
 import { useState } from "preact/hooks";
 import { CommandButton, CommandScope, useEditorCommands } from "./command-scope.tsx";
+import { shownName } from "./named-label.tsx";
 
 /**
  * The native asset picker's pack placements: choose a compatible pack and one of its local assets,
@@ -87,7 +88,9 @@ export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
   const canMove = !disabled && changed;
   const description = (placement: (typeof placements)[number]): string => {
     const state = scenePackPlacementMissing(packs, placement);
-    return `${placement.instanceId} — ${placement.pack}#${placement.asset}${state === "pack" ? " (missing pack)" : state === "asset" ? " (missing asset)" : ""}`;
+    const reference = `${placement.instanceId} — ${placement.pack}#${placement.asset}${state === "pack" ? " (missing pack)" : state === "asset" ? " (missing asset)" : ""}`;
+    const name = shownName({ presentation: placement.presentation ?? null, fallback: reference });
+    return name === reference ? reference : `${name} (${reference})`;
   };
 
   const commands = useEditorCommands(SCENE_PACK_COMMANDS, {

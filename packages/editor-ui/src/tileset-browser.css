@@ -2670,6 +2670,115 @@ fieldset.tkr-web-project-controls {
   display: none;
 }
 
+/* A scene's placements, regions and interactions by name (#3188). The scope adds no box of its own. */
+.tkr-scene-element-scope {
+  display: contents;
+}
+
+.tkr-scene-elements h3,
+.tkr-scene-elements h4 {
+  margin: 0;
+  font-size: var(--tkr-text-sm);
+}
+
+.tkr-scene-element-list {
+  max-block-size: 16rem;
+  max-inline-size: 32rem;
+  overflow: auto;
+}
+
+.tkr-scene-element-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tkr-scene-element {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tkr-scene-element > .tkr-scene-element-row {
+  flex: 1 1 0%;
+  min-inline-size: 0;
+  justify-content: flex-start;
+  text-align: start;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--tkr-radius-sm);
+}
+
+.tkr-scene-element > .tkr-scene-element-row[aria-current="true"] {
+  background: var(--tkr-accent-subtle);
+  border-color: var(--tkr-selection-border);
+  color: var(--tkr-accent-subtle-fg);
+  font-weight: 600;
+}
+
+.tkr-scene-element > .tkr-scene-element-row[aria-current="true"] .tkr-named-file {
+  color: inherit;
+}
+
+.tkr-scene-element > .tkr-scene-element-about {
+  flex: 0 0 auto;
+  font-size: var(--tkr-text-xs);
+  color: var(--tkr-fg-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--tkr-radius-sm);
+}
+
+/* As in the Game list: the description opens inside its row, on hover, focus or the disclosure. */
+.tkr-scene-element-description {
+  display: none;
+  flex-basis: 100%;
+  padding: 0.25rem 0.375rem 0.25rem 1.25rem;
+  font-size: var(--tkr-text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--tkr-fg-primary);
+  background: var(--tkr-bg-elevated);
+  border: 1px solid var(--tkr-border-strong);
+  border-radius: var(--tkr-radius-sm);
+}
+
+.tkr-scene-element:hover > .tkr-scene-element-description,
+.tkr-scene-element:focus-within > .tkr-scene-element-description,
+.tkr-scene-element[data-expanded="true"] > .tkr-scene-element-description {
+  display: block;
+}
+
+.tkr-scene-element[data-dismissed="true"]:not([data-expanded="true"]) > .tkr-scene-element-description {
+  display: none;
+}
+
+.tkr-scene-element-details {
+  max-inline-size: 32rem;
+  overflow-wrap: anywhere;
+}
+
+.tkr-scene-element-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.125rem 0.75rem;
+  margin-block: 0.25rem;
+}
+
+.tkr-scene-element-details dd {
+  margin: 0;
+}
+
+.tkr-scene-element-text {
+  white-space: pre-wrap;
+}
+
+.tkr-scene-element-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .tkr-game > .tkr-game-undo {
   flex: 0 0 auto;
   align-self: flex-start;
