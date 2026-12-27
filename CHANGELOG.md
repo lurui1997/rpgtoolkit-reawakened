@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A game can replace the menu with its own screens: add the `game_menu` package after `stock_menu` in the package list and write `Prg/game-menu.prg`. Saving from inside those screens and loading later returns to them (#5438; [project menu](docs/spec/engine/plugins-and-battle.md#e-80-project-menu)).
 - In the desktop editor, a menu choice made just as a project opens now runs. Before, the View toggles, Help pages and Command Shortcuts could ignore it (#5419).
 - When New Project fails, a screen reader now gets the message once, with the keyboard on it (#5420).
 - Keep Woodland visible during post-battle pickups and keep recruited Pip in the party without a duplicate on the map (#5396, #5397). When an item blocks a board entrance, the player now starts in a nearby open spot without walking through the item (#5398, [board entry](docs/spec/engine/movement-and-collision.md#item-blocked-entry)).

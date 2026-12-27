@@ -1,0 +1,7 @@
+{
+  "name": "game_menu",
+  "version": "1.0.0",
+  "namespace": "game_menu",
+  "requests": [],
+  "program": "startup.prg"
+}
