@@ -150,7 +150,7 @@ test("a save is made from the phone, and the game then changes", async () => {
     return write.call(game.blobs, area, id, path, bytes);
   };
   await newSave(game, "", "savepick");
-  deepEqual(written, [], "a cancelled name saves nothing");
+  equal(written.length, 0, "a cancelled name saves nothing");
   const saved = text(await newSave(game, "My save 1", "saves"));
   game.blobs.write = write;
   equal(saved, "Saved as My save 1.");
