@@ -115,6 +115,7 @@ test("Equipment removes and equips the real gear", async () => {
   await tap("slot:right-hand", "fit");
   await tap("remove", "slots");
   equal(worn("right-hand"), "");
+  equal(focused(), "slot:right-hand", "the note that appeared did not move the focus");
   const fit = await tap("slot:right-hand", "fit");
   await tap(fit.find((item) => item.label === "Fencing Foil")!.id, "slots");
   equal(worn("right-hand"), "Fencing Foil");

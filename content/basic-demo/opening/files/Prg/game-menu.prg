@@ -204,7 +204,8 @@ method phonePlace(box, page, id, label, value, enabled, x, y, w, h)
     phoneButton(box, x, y, w, h, label, value, enabled)
 }
 
-// The page's lines are drawn pixels, so publish them too as one disabled item a screen reader can read.
+// The page's lines are drawn pixels, so publish them too as one disabled item a screen reader can read. It goes
+// last: a screen remembers its focus by position, so an item that comes and goes must not sit above the buttons.
 method phoneRead(phone, page, box)
 {
     local(i)
@@ -221,8 +222,8 @@ method phoneRead(phone, page, box)
     all = all + phone.note
     if (all != "")
     {
-        page.items[0] = { id: "text", label: all, options: { id: "text", role: "text", enabled: 0, bounds: { x: box.x + 14, y: box.y + 48, w: box.w - 28, h: box.h - 108 } } }
-        page.shown = 1
+        page.items[page.shown] = { id: "text", label: all, options: { id: "text", role: "text", enabled: 0, bounds: { x: box.x + 14, y: box.y + 48, w: box.w - 28, h: box.h - 108 } } }
+        page.shown = page.shown + 1
     }
 }
 
@@ -265,7 +266,6 @@ method phoneDraw(phone, page, box)
 
     page.items = {}
     page.shown = 0
-    phoneRead(phone, page, box)
     y = box.y + 48
     cell = 0
     for (i = 0; i < page.count; i = i + 1)
@@ -311,6 +311,7 @@ method phoneDraw(phone, page, box)
         label = "Close"
     }
     phonePlace(box, page, "back", label, "", 1, box.x + box.w - 92, box.y + 10, 78, 28)
+    phoneRead(phone, page, box)
 
     canvasdrawpart(box.buffer, box.x, box.y, box.x, box.y, box.w, box.h, box.screen)
 }
