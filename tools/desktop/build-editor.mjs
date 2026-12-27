@@ -57,7 +57,7 @@ for (const entry of runnerEntries(root).filter(({ out }) => ["player.js", "decod
     outfile: join(playerApps, entry.out),
   });
 }
-const bundledFolders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg"];
+const bundledFolders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg", "stock/game_menu"];
 const bundledFiles = bundledFolders.flatMap((folder) => {
   const source = join(root, folder);
   const destination = join(player, folder);

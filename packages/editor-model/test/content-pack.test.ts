@@ -1309,3 +1309,25 @@ test("start.gameOverPrg validates, propagates into the created main file, and le
     if (main.ok) equal(main.value.gameOverPrg, "");
   }
 });
+
+test("a Demo can set the whole package list, which a new project's main file takes in order (#5438)", () => {
+  const start = { ...OPENING.manifest.start, packagePlugins: ["stock_battle", "stock_menu", "game_menu"] };
+  const parsed = parsePackManifest(manifest({ start }));
+  ok(parsed.ok);
+  if (!parsed.ok) return;
+  deepEqual(parsed.manifest.start?.packagePlugins, ["stock_battle", "stock_menu", "game_menu"]);
+  for (const bad of [["Game Menu"], ["stock_menu", "stock_menu"], "game_menu"]) {
+    const refused = parsePackManifest(manifest({ start: { ...start, packagePlugins: bad } }));
+    ok(!refused.ok && /start\.packagePlugins/.test(refused.problems.join(" ")), JSON.stringify(bad));
+  }
+  const planned = planNewProject(
+    { gameName: "Phone", mainFile: "Phone.gam", starters: ["own-menu"] },
+    [{ id: "own-menu", label: "Own menu", description: "", writes: "", provenance: "", unavailable: null, contribute: () => ({ files: [], main: { packagePlugins: parsed.manifest.start!.packagePlugins! } }) }],
+  );
+  ok(planned.ok);
+  if (!planned.ok) return;
+  const file = planned.plan.files.find((entry) => entry.path === "Main/Phone.gam")!;
+  const main = readMainFile(new BinaryReader(file.bytes, file.path));
+  ok(main.ok);
+  if (main.ok) deepEqual(main.value.packagePlugins, ["stock_battle", "stock_menu", "game_menu"]);
+});

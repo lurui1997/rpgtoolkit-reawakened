@@ -1,4 +1,4 @@
-import { ASSET_FOLDERS, BinaryReader, PACKAGE_ROOT, classifyImageReference, createAssetIndex, decodeTexture, foldPath, readAnimation, readTileAnimation, readTileBitmap, resolveAsset, resolveTileReference, stripTypeFolder, tileBitmapCell, utf8Decode } from "@tk-reawakened/core";
+import { ASSET_FOLDERS, BinaryReader, PACKAGE_IDENTIFIER, PACKAGE_ROOT, classifyImageReference, createAssetIndex, decodeTexture, foldPath, readAnimation, readTileAnimation, readTileBitmap, resolveAsset, resolveTileReference, stripTypeFolder, tileBitmapCell, utf8Decode } from "@tk-reawakened/core";
 import { readAssetPack } from "@tk-reawakened/native-data";
 import { linkFor } from "./reserved-folders.ts";
 import { exporterExcludesPath } from "./packaging-exclusions.ts";
@@ -51,6 +51,8 @@ export interface PackStart {
   readonly fightPlugin?: string;
   readonly gameOverPrg?: string;
   readonly fightingDisabled?: number;
+  /** The main file's whole package list, in order (docs/design/basic-demo/release-manifest.md). */
+  readonly packagePlugins?: readonly string[];
 }
 
 export interface PackStateKey {
@@ -107,7 +109,7 @@ const VERSION = /^\d+\.\d+\.\d+$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const NOTICE_FOLDER = "Notices";
 const ROOT_FOLDERS: ReadonlySet<string> = new Set([...Object.values(ASSET_FOLDERS), NOTICE_FOLDER]);
-const START_FIELDS = ["startupPrg", "initBoard", "initChar", "menuPlugin", "fightPlugin", "gameOverPrg", "fightingDisabled"] as const;
+const START_FIELDS = ["startupPrg", "initBoard", "initChar", "menuPlugin", "fightPlugin", "gameOverPrg", "fightingDisabled", "packagePlugins"] as const;
 const SOURCE_METHODS = ["procedural", "manual", "ai-assisted", "imported"];
 const TOP_LEVEL = ["schema", "schemaVersion", "id", "version", "kind", "title", "summary", "dependsOn", "compatibility", "licences", "sources", "files", "start", "state", "selection", "authoring"];
 
@@ -238,6 +240,10 @@ export function parsePackManifest(text: string): ManifestResult {
     else {
       exactKeys(start, START_FIELDS, "start", problems);
       for (const field of ["startupPrg", "initBoard", "initChar", "menuPlugin", "fightPlugin", "gameOverPrg"] as const) if (start[field] !== undefined && typeof start[field] !== "string") problems.push(`start.${field} must be text.`);
+      const packages = start["packagePlugins"];
+      if (packages !== undefined && !(Array.isArray(packages) && packages.every((name) => typeof name === "string" && PACKAGE_IDENTIFIER.test(name)) && new Set(packages).size === packages.length)) {
+        problems.push("start.packagePlugins must list package names, each once.");
+      }
       for (const programField of ["startupPrg", "gameOverPrg"] as const) {
         const value = start[programField];
         if (typeof value !== "string" || value === "") continue;
@@ -714,6 +720,7 @@ export function describeContentInstall(plan: ContentInstallPlan): string {
     start.startupPrg === undefined ? null : start.startupPrg === "" ? "no start-up program" : `start-up program ${start.startupPrg}`,
     start.gameOverPrg === undefined || start.gameOverPrg === "" ? null : `game-over program ${start.gameOverPrg}`,
     start.menuPlugin === undefined ? null : "the built-in menu and battle",
+    start.packagePlugins === undefined ? null : `packages ${start.packagePlugins.join(", ")}`,
     start.fightingDisabled === 1 ? "random battles disabled" : null,
   ].filter((setting): setting is string => setting !== null);
   if (settings.length > 0) parts.push(`The main file is set to: ${settings.join(", ")}.`);

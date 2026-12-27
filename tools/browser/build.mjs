@@ -102,7 +102,7 @@ assertOnlyBundledDecoderWasm([
 
 // The browser page owns its bundled-asset manifest. Desktop and mobile emit their own host-specific copies from the same
 // source folders, so building one host can never overwrite another host's index.
-const folders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg"];
+const folders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg", "stock/game_menu"];
 const bundled = folders.flatMap((folder) =>
   readdirSync(join(root, folder), { withFileTypes: true })
     .filter((entry) => entry.isFile())

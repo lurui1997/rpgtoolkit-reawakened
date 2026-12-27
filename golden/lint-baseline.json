@@ -1,5 +1,6 @@
 {
   "files": [
+    "stock/game_menu/startup.prg",
     "stock/stock_rpg/startup.prg",
     "stock/stock_menu/startup.prg",
     "stock/stock_battle/startup.prg"

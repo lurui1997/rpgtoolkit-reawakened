@@ -46,6 +46,7 @@
     "packages/core/test/fixtures/authored/program-call-run.prg",
     "packages/core/test/fixtures/authored/program-call-self.prg",
     "packages/core/test/fixtures/authored/program-call-stop.prg",
+    "stock/game_menu/startup.prg",
     "stock/stock_battle/battle.spec.prg",
     "stock/stock_battle/startup.prg",
     "stock/stock_menu/menu.spec.prg",

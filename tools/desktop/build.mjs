@@ -105,7 +105,7 @@ writeFileSync(join(desktop, "dist", "package.json"), `${JSON.stringify(manifest,
 cpSync(join(root, "media", "icons", "png", "tkr-512.png"), join(desktop, "dist", "icon.png"));
 const { readdirSync } = await import("node:fs");
 const { writeClosingManifest } = await import("../closing/manifest.mjs");
-const folders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg"];
+const folders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg", "stock/game_menu"];
 const bundled = folders.flatMap((folder) =>
   readdirSync(join(root, folder), { withFileTypes: true })
     .filter((entry) => entry.isFile())

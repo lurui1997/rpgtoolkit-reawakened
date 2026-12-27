@@ -239,6 +239,135 @@
               {
                 "arity": 1,
                 "file": null,
+                "name": "registerplugin",
+                "pos": {
+                  "col": 1,
+                  "endCol": 14,
+                  "file": "<inline>",
+                  "line": 9
+                },
+                "written": "registerplugin"
+              },
+              {
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
+                "pos": {
+                  "col": 20,
+                  "endCol": 33,
+                  "file": "<inline>",
+                  "line": 14
+                },
+                "written": "executeprogram"
+              },
+              {
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
+                "pos": {
+                  "col": 20,
+                  "endCol": 33,
+                  "file": "<inline>",
+                  "line": 17
+                },
+                "written": "executeprogram"
+              },
+              {
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
+                "pos": {
+                  "col": 20,
+                  "endCol": 33,
+                  "file": "<inline>",
+                  "line": 20
+                },
+                "written": "executeprogram"
+              },
+              {
+                "arity": 2,
+                "file": null,
+                "name": "executeprogram",
+                "pos": {
+                  "col": 20,
+                  "endCol": 33,
+                  "file": "<inline>",
+                  "line": 23
+                },
+                "written": "executeprogram"
+              }
+            ],
+            "classes": [],
+            "diagnostics": [],
+            "files": [
+              "<inline>"
+            ],
+            "functions": [],
+            "includes": [],
+            "key": "<inline>",
+            "labels": [],
+            "listeners": [],
+            "name": "stock/game_menu/startup.prg",
+            "parameters": [
+              "context"
+            ],
+            "references": [
+              {
+                "kind": "read",
+                "name": "context",
+                "pos": {
+                  "col": 52,
+                  "endCol": 58,
+                  "file": "<inline>",
+                  "line": 14
+                },
+                "scope": null,
+                "written": "context"
+              },
+              {
+                "kind": "read",
+                "name": "context",
+                "pos": {
+                  "col": 52,
+                  "endCol": 58,
+                  "file": "<inline>",
+                  "line": 17
+                },
+                "scope": null,
+                "written": "context"
+              },
+              {
+                "kind": "read",
+                "name": "context",
+                "pos": {
+                  "col": 52,
+                  "endCol": 58,
+                  "file": "<inline>",
+                  "line": 20
+                },
+                "scope": null,
+                "written": "context"
+              },
+              {
+                "kind": "read",
+                "name": "context",
+                "pos": {
+                  "col": 52,
+                  "endCol": 58,
+                  "file": "<inline>",
+                  "line": 23
+                },
+                "scope": null,
+                "written": "context"
+              }
+            ],
+            "startup": []
+          },
+          {
+            "calls": [
+              {
+                "arity": 1,
+                "file": null,
                 "name": "beforeeach",
                 "pos": {
                   "col": 1,
@@ -130492,7 +130621,7 @@
         "warning": 0
       },
       "failed": 0,
-      "files": 10,
+      "files": 11,
       "passed": 0,
       "skipped": 0
     },
