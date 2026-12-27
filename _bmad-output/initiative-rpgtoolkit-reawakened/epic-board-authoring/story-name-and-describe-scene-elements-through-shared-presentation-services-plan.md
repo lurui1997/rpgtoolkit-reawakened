@@ -10,29 +10,34 @@ route_source: 'auto'
 risk: high
 tracker_id: "#3188"
 remote: "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/3188"
-gates: ["11.25 #3183 open", "11.26 #3184 open", "11.28 #3186 open", "11.29 #3187 open", "27.16 #3234 open"]
+gates: ["native scene canvas that draws and selects placed elements (none yet)", "VS Code half is Phase 2"]
 context: ["docs/design/editor-project-metadata.md", "docs/design/native-authoring-format-set.md", "docs/design/board-authoring.md", "docs/adr/0005-independent-product-v1-and-native-format.md", "docs/adr/0022-shared-editor-authoring-contracts.md", "docs/adr/0038-every-editor-action-is-a-registered-command.md", "docs/adr/0049-browser-editor-is-the-go-live-host.md", "docs/spec/formats/board.md", "docs/spec/formats/tkr-authoring.md", "docs/spec/formats/native-asset-pack.md", "docs/editor-features.md"]
 ---
 
 # Name and describe scene elements through shared presentation services (30.8)
 
-## Status: blocked on its own gate (verification 1)
+## Status: native scene naming delivered; the rest is blocked (2026-12-26)
 
-The issue requires, **before any board UI**, that the owner-approved metadata contract (11.25, #3183), the shared persistence provider (11.26, #3184) and the shared name/description component (11.28, #3186) exist and are consumed here. It also forbids a stub and a board-local metadata store.
+The providers this plan waited for are on main: the contract (11.25, #3183), persistence (11.26, #3184, browser half), the shared name/description component (11.28, #3186, #5430) and reference-safe rename (11.29, #3187, #5431). Native scenes accept `presentation` on every element record (`1.0.0-pre.3`, [native-scene.md](../../../docs/spec/formats/native-scene.md)).
 
-At `9679d524e` (2026-12-10):
+### Delivered in the browser editor
 
-| Required provider | Issue state | Evidence on main |
-| --- | --- | --- |
-| 11.25 contract | **OPEN** (#3183) | `docs/design/editor-project-metadata.md:3` still says the exact contract fields and lifecycle "require specification and verification". |
-| 11.26 persistence | **OPEN** (#3184) | No project-metadata/presentation module exists in `packages/`; `grep -r friendlyName packages` matches nothing. |
-| 11.28 shared component | **OPEN** (#3186) | No shared name/description component; the outline and inspector call the local `boardObjectLabel`. |
-| 11.29 safe rename | **OPEN** (#3187) | Required by the issue for the Rename file action; not present. |
-| 27.16 project/native presentation contract | **OPEN** (#3234) | `native-authoring-format-set.md:39` calls `presentation` "a proposed pre-release contract amendment, not a field accepted by current readers". |
+- `packages/editor-model/src/scene-elements.ts`: the scene's placements (items, images, pack placements), regions (vectors, terrain regions) and interactions (triggers), the display fallback of [native-presentation.md](../../../docs/spec/formats/native-presentation.md), naming by element identity (a changed or removed element is refused), and the `sceneElement.editDetails` / `sceneElement.openLinked` commands.
+- `packages/editor-ui/src/scene-elements.tsx`: the outline and inspector in the scene editor (`TerrainSceneView`), the description on hover, focus and a button, and the shared dialog of 11.28.
+- Canvas naming for terrain regions, through the scene grid cells, and friendly names in the region and pack placement pickers.
 
-Epic 30's own `Done when` keeps the same condition: 30.8 applies the shared provider "once the shared metadata provider and stable identity exist". The epic comment of 2026-11-19 says scenes own local element names/descriptions through the 11.25/11.26/11.28 services, with no duplicate project annotations and no board sidecar.
+### Not delivered, and why
 
-This plan therefore delivers the one thing verification 1 does own — the **board-specific identity investigation against current main** — and states the design recommendation for 11.25. It implements no board UI, creates no store and adds no stub. The story stays `blocked` until the gate lands.
+| Part of the issue | What is missing |
+| --- | --- |
+| Canvas selection of items, images, vectors, triggers and pack placements | The scene editor has no canvas that draws or selects them. Only terrain regions have grid cells. |
+| Overlap selection list | The scene editor has none, for the same reason. |
+| Direct legacy boards | A `.brd` gains no name by design; naming needs an explicit Import Board as Scene. |
+| VS Code | Phase 2 (owner, 2026-12-23); verification 5's VS Code evidence cannot be recorded. |
+
+The story stays `blocked` on a native scene canvas that draws and selects placed elements.
+
+The sections below are the 2026-12-10 investigation and recommendation, kept as written. Where they name a missing provider, the list above supersedes them.
 
 ## Intent
 
@@ -130,3 +135,4 @@ Alternatives rejected:
 ## Plan Change Log
 
 - 2026-12-10: plan written at `9679d524e`. Status `blocked`: verification 1's providers (11.25/11.26/11.28, with 11.29 and 27.16) do not exist on main. The board identity investigation and the recommendation to 11.25 are recorded; no board UI is implemented.
+- 2026-12-26: providers on main; native scene naming delivered in the browser editor (see Status). Still `blocked` on the missing scene canvas; VS Code deferred to Phase 2.
