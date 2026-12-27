@@ -73,14 +73,23 @@ A scope runs a command when a key press inside it matches the command's `keys` a
 
 ## Selections are not commands
 
-Picking a row, a file, a tile or a cell is a selection, not an action. Mark such a control `data-editor-commands="exclude"`; the palette and the check both leave it alone. An action on one listed item, such as "Delete it anyway" for one file in a restore report, needs a command that takes its target. ADR 0038 leaves that shape to its first caller; until then such a control keeps its handler and stays on the allow-list.
+Picking a row, a file, a tile or a cell is a selection, not an action. Mark such a control `data-editor-commands="exclude"`; the palette and the check both leave it alone.
+
+## An action on one listed item
+
+A command takes its target from a selection (ADR 0038 decision 4), and the view binds the set twice:
+
+* The view's `CommandScope` binds it to the **selected** item, which is what the palette runs. With nothing selected the command is disabled with the reason.
+* Each item wraps its own controls in a `CommandProvider` bound to **that** item, so its button acts on it whatever is selected.
+
+The visual events pane is the worked example: `packages/editor-model/src/visual-event-commands.ts`, and `BlockCommands` in `packages/editor-ui/src/visual-event-pane.tsx`. Show which item is selected (it uses `aria-current`), so a creator can see what the palette will act on.
 
 ## Hosts
 
 * **Browser and PWA:** the workbench lists the focused scope's commands in the palette and the application menu. A focused panel outside the editor tabs, such as History, counts as focused.
 * **VS Code:** buttons and keys work inside the webview through the same scope. The webview does not yet contribute its commands to VS Code's own palette; when it does, it uses the same ids (ADR 0038 decision 5).
-* **Unconverted editors:** until each is converted, the palette still adapts their visible controls (#2936). Controls drawn from a command are skipped, so nothing is listed twice.
+* **Controls no command draws:** the palette still adapts the focused editor's visible drop-downs, checkboxes, radio and colour inputs, expanders, and any button that no command draws, such as a form's submit button or a menu's opener (#2936). Controls drawn from a command are skipped, so nothing is listed twice.
 
 ## The check
 
-`pnpm editor-ui-toolchain:test` fails when a control in `packages/editor-ui/src` has its own `onClick` instead of a command, unless it is a marked selection. Files written before the toolkit are listed with their exact count in `tools/editor-ui-toolchain/command-check-allowlist.json`. That list is a logged rule exception whose way out is [#3748](https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/3748). It may only shrink: when you convert controls, lower the file's count in the same change, or remove its row at zero. `node tools/editor-ui-toolchain/command-check.mjs` prints the current counts. The same tests fail on a command id declared by two sets.
+`pnpm editor-ui-toolchain:test` fails when a control in `packages/editor-ui/src` has its own `onClick` instead of a command, unless it is a marked selection. There are no exceptions. `node tools/editor-ui-toolchain/command-check.mjs` prints each offending file and its count. The same tests fail on a command id declared by two sets.

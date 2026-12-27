@@ -1024,7 +1024,7 @@ test("visual-event navigation distinguishes identical bytes that moved within on
   const spy = spySurface();
   show(s, { createSurface: spy.factory });
   await act(() => named(s.el, "Visual events").click());
-  const second = s.el.querySelector<HTMLButtonElement>('[data-editor-command-id="program.visual.openSource.5"]')!;
+  const second = s.el.querySelector<HTMLButtonElement>('[data-command="program.visual.openSource"][data-line="5"]')!;
   await act(() => spy.editMany([{ from: 0, to: pair.length, text: "" }, { from: pair.length, to: pair.length, text: pair }]));
   equal(spy.text(), source);
   spy.calls.length = 0;
@@ -1216,7 +1216,7 @@ test("each nudge direction is its own registered action, so the palette can run 
   await act(() => named(s.el, "Visual events").click());
   for (const direction of ["left", "right", "up", "down"]) {
     const button = ariaButton(s.el, `Nudge Draw text ${direction}`);
-    ok((button.getAttribute("data-editor-command-id") ?? "").startsWith(`program.visual.nudgeEvent.${direction}.`), direction);
+    equal(button.getAttribute("data-command"), `program.visual.nudgeEvent.${direction}`);
   }
   await act(() => ariaButton(s.el, "Nudge Draw text right").click());
   await settled();
@@ -1341,7 +1341,7 @@ test("a queued nudge never lands on a same-command neighbour that inherits its s
   await key(item, { key: "ArrowRight" });
   await key(item, { key: "ArrowRight" });
   // Removing the first text card moves the second one into its line and offset, with the same command.
-  await act(() => s.el.querySelectorAll<HTMLButtonElement>('button[data-editor-command-id^="program.visual.removeEvent"]')[0]!.click());
+  await act(() => s.el.querySelectorAll<HTMLButtonElement>('button[data-command="program.visual.removeEvent"]')[0]!.click());
   gate.resolve();
   await settled();
   await settled();
@@ -1357,7 +1357,7 @@ test("a deleted card's draft is not inherited by an identical neighbour", async 
   await act(() => named(s.el, "Visual events").click());
   const messages = () => [...s.el.querySelectorAll<HTMLInputElement>('.tkr-visual-events input[type="text"]')].filter((input) => input.closest("fieldset")?.querySelector("legend")?.textContent === "Show message");
   await enter(messages()[0]!, 'Never "applied"');
-  await act(() => s.el.querySelectorAll<HTMLButtonElement>('button[data-editor-command-id^="program.visual.removeEvent"]')[0]!.click());
+  await act(() => s.el.querySelectorAll<HTMLButtonElement>('button[data-command="program.visual.removeEvent"]')[0]!.click());
   await settled();
   equal(textOf(s), pair, "the first sequence was removed");
   equal(messages().length, 1);
@@ -1930,4 +1930,113 @@ test("#2769 Redo after a net-zero queued Save preserves the newer unchanged iden
   equal(textOf(s), "za");
   deepEqual(s.host.bytesOf(PATH), bytes("x"));
   handle.dispose();
+});
+
+/** The workbench palette over the program view, with the keyboard in the visual events pane (#3748). */
+async function visualPalette(s: Setup, options: Show = {}) {
+  const { createCommandRegistry } = await import("@tk-reawakened/editor-model");
+  const { connectEditorCommands } = await import("../dist/editor-commands.js");
+  show(s, options);
+  const registry = createCommandRegistry();
+  const stop = connectEditorCommands(s.el, registry);
+  await act(() => named(s.el, "Visual events").click());
+  // The palette lists the editor that has had the keyboard.
+  await act(() => area(s.el).focus());
+  await settled();
+  const command = (label: string) => {
+    const found = registry.getCommands().find((candidate) => candidate.label === label);
+    if (found === undefined) throw new Error(`no command "${label}": ${registry.getCommands().map((c) => c.label).join(" | ")}`);
+    return found;
+  };
+  const run = async (label: string): Promise<void> => {
+    await act(() => { registry.execute(command(label).id); });
+    await settled();
+  };
+  const card = (nth: number): HTMLFieldSetElement => s.el.querySelectorAll<HTMLFieldSetElement>(".tkr-visual-events fieldset:not(.tkr-visual-add)")[nth]!;
+  return { registry, stop, command, run, card };
+}
+
+test("#3748 the palette lists the visual events commands once, and card commands act on the card the keyboard is in", async () => {
+  const s = await setup({ content: 'giveitem("a.itm")\ngiveitem("b.itm")\n' });
+  const { registry, stop, command, run, card } = await visualPalette(s);
+  try {
+    equal(registry.getCommands().filter((c) => c.label === "Visual events: Remove card").length, 1, "one command, not one per card");
+    equal(command("Visual events: Remove card").id, "program.visual.removeEvent");
+    equal(command("Visual events: Remove card").disabledReason, "Select a command card in Visual events first.");
+    await act(() => card(1).querySelector<HTMLInputElement>("input")!.focus());
+    equal(card(1).getAttribute("aria-current"), "true", "the card the commands act on is marked");
+    equal(command("Visual events: Remove card").disabled, undefined);
+    match(command("Visual events: Move card down").disabledReason ?? "", /neighbouring supported commands/);
+    await run("Visual events: Move card up");
+    equal(textOf(s), 'giveitem("b.itm")\ngiveitem("a.itm")\n');
+    equal(card(0).getAttribute("aria-current"), "true", "the selection follows the card");
+    await run("Visual events: Remove card");
+    equal(textOf(s), 'giveitem("a.itm")\n');
+    equal(command("Visual events: Remove card").disabledReason, "Select a command card in Visual events first.");
+    deepEqual(registry.getCommands().filter((c) => c.id.startsWith("editor.action.")).map((c) => c.label),
+      ["Program: Change Category…", "Program: Change Command…", "Program: Change Insert…"],
+      "only the drop-downs, which no command draws, are adapted from the pane");
+  } finally { stop(); }
+});
+
+test("#3748 a card's own buttons act on that card whatever the palette has selected", async () => {
+  const s = await setup({ content: 'giveitem("a.itm")\ngiveitem("b.itm")\n' });
+  const { stop, card } = await visualPalette(s);
+  try {
+    await act(() => card(0).querySelector<HTMLInputElement>("input")!.focus());
+    await act(() => card(1).querySelector<HTMLButtonElement>('[data-command="program.visual.removeEvent"]')!.click());
+    await settled();
+    equal(textOf(s), 'giveitem("a.itm")\n');
+  } finally { stop(); }
+});
+
+test("#3748 the palette moves the command selected on the screen layout, which is not itself a command", async () => {
+  const s = await setup({ content: 'text(2, 3, "A")\ntext(9, 9, "B")\n' });
+  const { registry, stop, run } = await visualPalette(s);
+  try {
+    await act(() => s.el.querySelectorAll<HTMLButtonElement>(".tkr-visual-item")[1]!.focus());
+    await run("Visual events: Move placed command right");
+    equal(textOf(s), 'text(2, 3, "A")\ntext(10, 9, "B")\n');
+    await run("Visual events: Remove card");
+    equal(textOf(s), 'text(2, 3, "A")\n', "choosing a placed command selects its card");
+    deepEqual(registry.getCommands().filter((c) => /at 2, 3/.test(c.label)).map((c) => c.label), []);
+  } finally { stop(); }
+});
+
+test("#3748 adding, opening code and choosing a file run from the palette", async () => {
+  const s = await setup({ content: "x = y\n" });
+  const requests: unknown[] = [];
+  const { stop, command, run, card } = await visualPalette(s, { pickAsset: async (request) => { requests.push(request); return { chosen: true, reference: "key.itm" }; } });
+  try {
+    equal(command("Visual events: Open code in editor").disabledReason, "Select a block of code the builder does not edit first.");
+    await act(() => card(0).querySelector("button")!.focus());
+    await run("Visual events: Open code in editor");
+    equal(s.el.ownerDocument.activeElement, area(s.el));
+    await choose(s.el, "Category", "Items");
+    await run("Visual events: Add command");
+    equal(textOf(s), 'x = y\ngiveitem("potion.itm")\n');
+    await run("Visual events: Add Show message");
+    match(textOf(s), /mwin\("Welcome to the village\."\)/);
+    equal(command("Visual events: Choose file for card").disabledReason, "Select a command card in Visual events first.");
+    await act(() => card(1).querySelector<HTMLInputElement>("input")!.focus());
+    await run("Visual events: Choose file for card");
+    equal(requests.length, 1);
+    match(textOf(s), /giveitem\("key\.itm"\)/);
+  } finally { stop(); }
+});
+
+test("#3748 entering a card leaves the screen layout's boxes, and what is being typed in them, where they are", async () => {
+  const s = await setup({ content: 'text(2, 3, "A")\ntext(9, 9, "B")\n' });
+  const { stop, card } = await visualPalette(s);
+  try {
+    const box = labelled(s.el, "Placed X");
+    await act(() => { box.focus(); box.value = "7"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    // A press selects before the focus moves, which is when removing the box would strand its text.
+    await act(() => { card(1).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true })); });
+    equal(card(1).getAttribute("aria-current"), "true");
+    ok(labelled(s.el, "Placed X") === box, "the box being typed in is still there");
+    await act(() => card(1).querySelector<HTMLInputElement>("input")!.focus());
+    await settled();
+    equal(textOf(s), 'text(7, 3, "A")\ntext(9, 9, "B")\n');
+  } finally { stop(); }
 });

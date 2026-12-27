@@ -2,7 +2,8 @@
 .tkr-visual-events { color: var(--tkr-fg, inherit); font: inherit; }
 .tkr-visual-events h3 { margin: 0; }
 .tkr-visual-events h4 { margin: 0.5rem 0 0.25rem; }
-.tkr-visual-events fieldset { min-inline-size: 0; margin-block: 0.5rem; }
+.tkr-visual-events fieldset { min-inline-size: 0; margin-block: 0.5rem; padding-inline: 0.5rem; }
+.tkr-visual-events fieldset[aria-current="true"] { outline: 2px solid var(--tkr-selection-border, currentColor); outline-offset: -2px; }
 .tkr-visual-events pre { overflow: auto; margin-block: 0.25rem; }
 .tkr-visual-events input, .tkr-visual-events select { max-inline-size: 100%; box-sizing: border-box; }
 .tkr-visual-events label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin-inline-end: 0.5rem; }

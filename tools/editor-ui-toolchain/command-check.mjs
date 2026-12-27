@@ -2,7 +2,7 @@
 // The browser editor page (`tools/browser/editor-web/main.tsx`) is checked the same way, because its project buttons
 // are controls too (#4884).
 //
-//   node tools/editor-ui-toolchain/command-check.mjs        prints each file's remaining own-action controls
+//   node tools/editor-ui-toolchain/command-check.mjs        prints each file that has own-action controls, and fails
 //
 // An own-action control is a JSX element with an `onClick` attribute. A control drawn from a declared command
 // (`CommandButton`, `CommandMenuItem`, `CommandMenu`) has none. Two cases are not actions and are not counted:
@@ -11,8 +11,7 @@
 // In the browser editor page an own-action control is an `addEventListener("click", handler)` whose handler does not
 // run a registry command; a handler that only calls `commands.execute("…")` is a dispatch.
 //
-// Files not yet converted are listed in `command-check-allowlist.json` with their exact count. The list may only
-// shrink: a new own-action control fails, and so does a converted one until its count is lowered or its row removed.
+// There are no exceptions: any own-action control fails (#3748 removed the last one).
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -23,7 +22,6 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 export const root = resolve(here, "../..");
 export const sourceDir = join(root, "packages/editor-ui/src");
 export const pageSourcePath = "tools/browser/editor-web/main.tsx";
-export const allowListPath = join(here, "command-check-allowlist.json");
 
 /** Command infrastructure: these files run commands, so their click handlers are the commands' entry points. */
 export const INFRASTRUCTURE = new Set(["packages/editor-ui/src/command-scope.tsx", "packages/editor-ui/src/command-palette.tsx"]);
@@ -107,25 +105,10 @@ export function countOwnActions() {
   return counts;
 }
 
-/** Compare counts with the allow-list. Returns the problems, empty when the check passes. */
-export function compare(counts, allowList) {
-  const problems = [];
-  for (const [path, count] of Object.entries(counts)) {
-    const allowed = allowList[path];
-    if (allowed === undefined) problems.push(`${path}: ${count} control(s) with their own action. Use CommandButton with a declared command (ADR 0038), or mark a selection data-editor-commands="exclude".`);
-    else if (count > allowed) problems.push(`${path}: ${count} own-action controls, more than the ${allowed} allowed. New actions must be declared commands (ADR 0038).`);
-    else if (count < allowed) problems.push(`${path}: ${count} own-action controls, fewer than the ${allowed} listed. Lower its count in ${relative(root, allowListPath)}: the list only shrinks.`);
-  }
-  for (const path of Object.keys(allowList)) {
-    if (path.startsWith("//")) continue;
-    if (counts[path] === undefined) problems.push(`${path} has no own-action controls left: remove its row from ${relative(root, allowListPath)}.`);
-  }
-  return problems;
-}
-
-export function readAllowList() {
-  const parsed = JSON.parse(readFileSync(allowListPath, "utf8"));
-  return Object.fromEntries(Object.entries(parsed).filter(([key]) => !key.startsWith("//")));
+/** What is wrong with the counted controls, one line for each file. Empty when the check passes. */
+export function problemsIn(counts) {
+  return Object.entries(counts).map(([path, count]) =>
+    `${path}: ${count} control(s) with their own action. Use CommandButton with a declared command (ADR 0038), or mark a selection data-editor-commands="exclude".`);
 }
 
 /**
@@ -165,7 +148,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(p
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
   for (const [path, count] of Object.entries(counts)) console.log(`${String(count).padStart(4)}  ${path}`);
   console.log(`${String(total).padStart(4)}  own-action controls in ${Object.keys(counts).length} files`);
-  const problems = compare(counts, readAllowList());
+  const problems = problemsIn(counts);
   for (const problem of problems) console.error(problem);
   process.exitCode = problems.length === 0 ? 0 : 1;
 }
