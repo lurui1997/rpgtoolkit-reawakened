@@ -23,7 +23,7 @@ Every screen has the same header (its title and Back) over a reading panel. Text
 | Party | Each member's level, HP, SMP and special moves with their description. A move the menu can use has Use. | The move's program. |
 | Items | The party's gold, then each held item and its count. Choosing one offers Use (then a member), Info and Drop, with Use focused. A key item cannot be dropped. | `inventory.use`, `inventory.removeItem`. |
 | Equipment | Each member, then their slots, then the items that fit, with Remove for a filled slot. | `inventory.replace`, `inventory.removeEquipment`. |
-| Save/Load | Save to a new or existing slot, load a slot, and Quit. Save is unavailable on a board that forbids saving. | `save`, `load`, `quitGame`. |
+| Save/Load | Save to a new or existing slot, load a slot, and Quit. A new save asks the player for its name; cancelling saves nothing, and a name already used asks before replacing it. Save is unavailable on a board that forbids saving. | `prompt`, `save`, `load`, `quitGame`. |
 | Settings | The shared settings entries and Reset to Defaults. | The shared `settings` owner. |
 
 Refused actions show the owner's message and change nothing. The phone keeps no copy of the party, inventory, messages or settings.
