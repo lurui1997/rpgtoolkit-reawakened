@@ -31,8 +31,9 @@ function nameOf(element: HTMLElement): string {
  * List the focused editor's commands in the workbench registry.
  *
  * Declared commands (ADR 0038 amendment, story 11.31) come from the `CommandScope` elements of the focused editor, or
- * from a focused scope outside any editor tab, such as the history panel. Until every editor is converted, the focused
- * editor's other accessible controls are also adapted to commands that click them (#2936); a control drawn from a
+ * from a focused scope outside any editor tab, such as the history panel. Editors still have drop-downs, checkboxes,
+ * radio and colour inputs, expanders, form submit buttons and menu openers that no command draws, so the focused editor's
+ * other accessible controls are also adapted to commands that focus or click them (#2936); a control drawn from a
  * declared command is skipped, so nothing is listed twice. Data cells and asset choices are not commands. A field
  * command reveals/focuses its native picker.
  * docs/editor-features.md#focused-editor-actions
@@ -41,7 +42,7 @@ export function connectEditorCommands(scope: HTMLElement, registry: CommandRegis
   let active: HTMLElement | null = null;
   let activeDocument: HTMLElement | null = null;
   let unregister = (): void => {};
-  let previous: { element: HTMLElement; label: string; disabled: boolean; shortcut: string | null; commandId: string | null }[] = [];
+  let previous: { element: HTMLElement; label: string; disabled: boolean; shortcut: string | null }[] = [];
   let sequence = 0;
   let initialized = false;
   const ids = new WeakMap<HTMLElement, number>();
@@ -126,12 +127,12 @@ export function connectEditorCommands(scope: HTMLElement, registry: CommandRegis
         && (element.hasAttribute("data-editor-save") || !element.hasAttribute(COMMAND_CONTROL_ATTRIBUTE))
         && element.closest('[role=grid], [role=listbox], [role=tree], [data-editor-commands="exclude"]') === null
         && (element.hasAttribute("data-editor-save") || available(element)))
-      .map((element) => ({ element, label: nameOf(element), disabled: disabled(element), shortcut: element.getAttribute("aria-keyshortcuts"), commandId: element.getAttribute("data-editor-command-id") }))
+      .map((element) => ({ element, label: nameOf(element), disabled: disabled(element), shortcut: element.getAttribute("aria-keyshortcuts") }))
       .filter((entry) => entry.label !== "");
     if (initialized && previousRoot === root && declaredSignature === previousDeclared && next.length === previous.length && next.every((entry, i) => {
       const old = previous[i]!;
       return entry.element === old.element && entry.label === old.label && entry.disabled === old.disabled
-        && entry.shortcut === old.shortcut && entry.commandId === old.commandId;
+        && entry.shortcut === old.shortcut;
     })) return;
     initialized = true;
     previous = next;
@@ -155,13 +156,13 @@ export function connectEditorCommands(scope: HTMLElement, registry: CommandRegis
       declaredCache.set(command, { element, root, shelf: visibleBoardShelf, command: wrapped });
       return wrapped;
     });
-    const adapted = next.filter((entry) => !declaredIds.has(entry.commandId ?? "")).map((entry): WorkbenchCommand => {
+    const adapted = next.map((entry): WorkbenchCommand => {
       const { element } = entry;
       if (!ids.has(element)) ids.set(element, ++sequence);
       const save = element.hasAttribute("data-editor-save");
       const owner = save ? activeDocument : root;
       const field = element instanceof HTMLSelectElement || (element instanceof HTMLInputElement && element.type === "color");
-      const id = save ? "file.save" : entry.commandId ?? `editor.action.${ids.get(element)}`;
+      const id = save ? "file.save" : `editor.action.${ids.get(element)}`;
       const label = save ? "Save" : `${title}: ${field ? "Change " : ""}${entry.label}${field ? "…" : ""}`;
       const shortcut = save ? "Ctrl+S" : entry.shortcut;
       const key = [id, label, entry.disabled ? "1" : "0", shortcut ?? "\u0001", field ? "1" : "0"].join("\u0000");
@@ -213,7 +214,7 @@ export function connectEditorCommands(scope: HTMLElement, registry: CommandRegis
   scope.addEventListener("pointerdown", onFocus);
   const observer = new MutationObserver(refresh);
   observer.observe(scope, { subtree: true, childList: true, characterData: true, attributes: true,
-    attributeFilter: ["disabled", "hidden", "inert", "aria-disabled", "aria-hidden", "aria-label", "aria-labelledby", "aria-keyshortcuts", "class", "style", "data-active-editor-pane", "data-tkr-editor", "data-editor-command-id", COMMAND_SCOPE_ATTRIBUTE, COMMAND_CONTROL_ATTRIBUTE] });
+    attributeFilter: ["disabled", "hidden", "inert", "aria-disabled", "aria-hidden", "aria-label", "aria-labelledby", "aria-keyshortcuts", "class", "style", "data-active-editor-pane", "data-tkr-editor", COMMAND_SCOPE_ATTRIBUTE, COMMAND_CONTROL_ATTRIBUTE] });
   refresh();
   return () => {
     disposed = true;

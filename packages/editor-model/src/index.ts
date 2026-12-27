@@ -692,6 +692,7 @@ export {
   type VisualProgramProjection,
   type VisualEventEditResult,
 } from "./visual-events.ts";
+export { VISUAL_EVENT_COMMANDS, VISUAL_EVENT_COMMAND_SET, type VisualEventCommandContext } from "./visual-event-commands.ts";
 export {
   commandInsertion,
   commandReference,

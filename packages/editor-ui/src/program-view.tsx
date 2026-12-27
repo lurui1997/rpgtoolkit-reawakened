@@ -1220,7 +1220,7 @@ export function ProgramView({ doc, capabilities, onEdited, pendingEdits: givenPe
             <CommandButton command="program.insertHeader" class="tkr-program-header">Insert header</CommandButton>
             <CommandButton command="program.toggleBookmarks" class="tkr-program-toggle-bookmarks" aria-pressed={showBookmarks} aria-controls={bookmarkId}>Bookmarks</CommandButton>
             <CommandButton command="program.toggleReference" id={referenceToggleId} class="tkr-program-toggle-reference" aria-pressed={showReference} aria-controls={referenceId}>Command reference</CommandButton>
-            {snapshot.compiled ? null : <CommandButton command="program.toggleVisualEvents" data-editor-command-id="program.visual.toggle" aria-expanded={showVisualEvents}
+            {snapshot.compiled ? null : <CommandButton command="program.toggleVisualEvents" aria-expanded={showVisualEvents}
               aria-controls={showVisualEvents ? visualEventsId : undefined}>Visual events</CommandButton>}
             <CommandButton command="program.focusMode" class="tkr-program-focus">Distraction-free</CommandButton>
           </div>
@@ -1265,7 +1265,7 @@ export function ProgramView({ doc, capabilities, onEdited, pendingEdits: givenPe
         <div class="tkr-program-text" ref={host} />
         {!visualEventsMounted.current ? null : (
           <div id={visualEventsId} class="tkr-program-visual-events" hidden={!visualEventsVisible}>
-            <VisualEventPane source={snapshot.text} readOnly={readOnly} error={visualError} onAction={actOnVisualEvent}
+            <VisualEventPane source={snapshot.text} readOnly={readOnly} shown={visualEventsVisible} error={visualError} onAction={actOnVisualEvent}
               pendingEdits={pendingEdits} readSource={() => latest.current.doc.getSnapshot().text} editField={editVisualField} {...(pickAsset === undefined ? {} : { pickAsset })} />
           </div>
         )}
