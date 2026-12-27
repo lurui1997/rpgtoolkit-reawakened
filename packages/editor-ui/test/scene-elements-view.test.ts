@@ -75,6 +75,7 @@ test("the list shows friendly names over what they stand for, by placements, reg
     ["Regions", ["Village green, Terrain green"]],
     ["Interactions", ["Greeting, talk.prg"]],
   ]);
+  match(row(el, "placedPacks:0").textContent!, /^Porch lamp/);
   equal(el.querySelector('[data-tkr-placement-select] option[value="lamp-1"]')!.textContent, "Porch lamp (lamp-1 — Packs/a.tkrpack#lantern (missing pack))");
   match(el.querySelector('[data-scene-cell-x="0"]')!.getAttribute("aria-label")!, /Village green, terrain grass, region green/);
 });
@@ -95,7 +96,7 @@ test("arrows move through the elements, and the details give the linked file wit
   const { el, calls } = await show();
   await act(async () => { row(el, "items:0").focus(); });
   await press(row(el, "items:0"), "End");
-  equal(document.activeElement, row(el, "triggers:0"));
+  ok(document.activeElement === row(el, "triggers:0"));
   equal(row(el, "triggers:0").getAttribute("aria-current"), "true");
   equal(details(el).querySelector("[data-element-link]")!.textContent, "Old man's lines (talk.prg)");
   await act(() => { button(details(el), "Open Old man's lines").click(); });
@@ -113,9 +114,18 @@ test("Shift+F2 on a row names that element and gives the keyboard back to it", a
   equal(input.type, "text");
   await act(() => { input.value = "Rusty chest"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { button(dialog, "Apply").click(); });
-  equal(el.querySelector("dialog"), null);
+  ok(el.querySelector("dialog") === null);
   deepEqual(calls.named.map(([handle, presentation]) => [handle.list, handle.index, handle.id, presentation]), [["items", 0, null, { friendlyName: "Rusty chest", description: "" }]]);
-  equal(document.activeElement, row(el, "items:0"));
+  ok(document.activeElement === row(el, "items:0"), "the keyboard is on the element's row");
+});
+
+test("naming run with the keyboard on nothing, as from the palette, lands on the element's row", async () => {
+  const { el } = await show();
+  await act(async () => { row(el, "items:0").focus(); });
+  await act(async () => { row(el, "items:0").blur(); });
+  await act(async () => { commandScopeRegistry(el.querySelector(".tkr-scene-element-scope")!)!.execute("sceneElement.editDetails"); });
+  await act(async () => { button(el.querySelector("dialog")!, "Cancel").click(); });
+  ok(document.activeElement === row(el, "items:0"), "the keyboard is on the element's row");
 });
 
 test("Shift+F2 on a canvas cell names the region there, not the selected element, and returns to the cell", async () => {
@@ -130,7 +140,7 @@ test("Shift+F2 on a canvas cell names the region there, not the selected element
   equal(calls.named[0]![0].list, "terrainRegions");
   match(dialog.querySelector('[role="alert"]')!.textContent!, /Not now/);
   await act(async () => { button(dialog, "Cancel").click(); });
-  equal(document.activeElement, cell);
+  ok(document.activeElement === cell, "the keyboard is back on the cell");
 });
 
 test("the selection follows its element when another program moves it", async () => {
@@ -153,7 +163,7 @@ test("undoing the first name, which takes the new id away again, keeps the eleme
 
 test("a host that cannot name elements shows no list", async () => {
   const { el } = await show(null, false);
-  equal(el.querySelector('[aria-label="Scene elements"]'), null);
+  ok(el.querySelector('[aria-label="Scene elements"]') === null);
 });
 
 test("with nothing selected the name command says why", async () => {
@@ -162,7 +172,7 @@ test("with nothing selected the name command says why", async () => {
   const command = commandScopeRegistry(el.querySelector(".tkr-scene-element-scope")!)!.getCommand("sceneElement.editDetails")!;
   equal(command.disabled === true && command.disabledReason, "Select a placement, region or interaction first");
   await press(heading, "F2", true);
-  equal(el.querySelector("dialog"), null);
+  ok(el.querySelector("dialog") === null);
   equal(calls.named.length, 0);
   ok(details(el) === null);
 });

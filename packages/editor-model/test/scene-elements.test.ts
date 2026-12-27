@@ -1,7 +1,7 @@
 // Placements, regions and interactions of a scene by name (docs/spec/formats/native-presentation.md#which-name-is-shown).
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
-import { utf8Encode } from "@tk-reawakened/core";
+import { createEmptyItem, utf8Encode, writeItem } from "@tk-reawakened/core";
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
 import { findSceneElement, loadLinkedAssetNames, nameSceneElement, sceneElements, sceneLinkPath, type SceneElement } from "@tk-reawakened/editor-model";
 import { createDocumentIdentity } from "../src/identity.ts";
@@ -132,7 +132,9 @@ void test("a link is opened from its type folder, and only when an editor opens 
 void test("a linked file is called by its project name, else the game's, and unnamed files are left out", async () => {
   const layout = { projectFolder: "Game/Quest" };
   const project = "contract: project\nversion: 1.0.0-pre.1\nresourcePresentation:\n  - asset: Prg/sign.prg\n    presentation: {friendlyName: Read the sign}\n";
-  const host = createMemoryPlatformServices({ files: { "Game/Quest/project.tkrproj": utf8Encode(project), "Game/Quest/Prg/sign.prg": utf8Encode("END\n"), "Game/Quest/Prg/other.prg": utf8Encode("END\n") } });
-  const found = await loadLinkedAssetNames(host.fs, "memory-project", layout, ["Game/Quest/Prg/SIGN.prg", "Game/Quest/Prg/other.prg"]);
-  deepEqual([...found], [["Game/Quest/Prg/SIGN.prg", "Read the sign"]]);
+  const item = writeItem({ ...createEmptyItem(), minor: 4, movementAnimations: Array(8).fill(""), restAnimation: "", reservedAnimation: "", customStances: [], name: "Potion" });
+  ok(item.ok);
+  const host = createMemoryPlatformServices({ files: { "Game/Quest/project.tkrproj": utf8Encode(project), "Game/Quest/Prg/sign.prg": utf8Encode("END\n"), "Game/Quest/Prg/other.prg": utf8Encode("END\n"), "Game/Quest/Item/potion.itm": item.value } });
+  const found = await loadLinkedAssetNames(host.fs, "memory-project", layout, ["Game/Quest/Prg/SIGN.prg", "Game/Quest/Prg/other.prg", "Game/Quest/Item/potion.itm"]);
+  deepEqual([...found], [["Game/Quest/Prg/SIGN.prg", "Read the sign"], ["Game/Quest/Item/potion.itm", "Potion"]]);
 });
