@@ -57,6 +57,20 @@ export const STOCK_MENU = (() => {
   return { manifest, source: readFileSync(join(folder, manifest.program), "utf8") };
 })();
 
+/** A stock package as the host would offer it: its manifest and start-up source from `stock/<name>`. */
+export function stockPackage(name: string): PackageCatalogueEntry {
+  const folder = join(repoRoot, "stock", name);
+  const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")) as typeof STOCK_MENU.manifest;
+  return {
+    name: manifest.name,
+    version: manifest.version,
+    namespace: manifest.namespace,
+    requests: manifest.requests,
+    definition: { id: manifest.name, version: manifest.version, commands: [] },
+    startup: { kind: "inline", text: readFileSync(join(folder, manifest.program), "utf8"), ir: IR_VERSION, dialect: "tk3" },
+  };
+}
+
 export function catalogue(): readonly PackageCatalogueEntry[] {
   const { manifest, source } = STOCK_MENU;
   return [{
@@ -142,6 +156,10 @@ export type GameOptions = {
    * `hero.tem` wears in `accessory-7`, so passing `"Amulet"` fits and any other name does not.
    */
   readonly accessory?: string;
+  /** The main file's package list; default `stock_menu` alone. */
+  readonly packages?: readonly string[];
+  /** Project programs added as `Prg/<name>`. */
+  readonly programs?: Readonly<Record<string, string>>;
 };
 
 export function authoredGame(options: GameOptions): { readonly files: Files; readonly index: AssetIndex; readonly main: string } {
@@ -150,6 +168,7 @@ export function authoredGame(options: GameOptions): { readonly files: Files; rea
     "main.gam", "Boards/start.brd", "Chrs/hero.tem", "Prg/start.prg",
     "Item/potion.itm", "Item/key.itm", "Item/sword.itm", "Bitmap/layout.png", "Bitmap/ghost.png", "Media/move.wav", "Media/confirm.wav", "Media/cancel.wav",
     "SpcMove/fire.spc", "Prg/fire.prg",
+    ...Object.keys(options.programs ?? {}).map((name) => `Prg/${name}`),
     ...Array.from({ length: options.allies ?? 0 }, (_, index) => `Chrs/ally${index + 1}.tem`),
     ...Array.from({ length: options.gear ?? 0 }, (_, index) => `Item/gear${index + 1}.itm`),
     ...(options.accessory !== undefined ? ["Item/amulet.itm"] : []),
@@ -162,7 +181,7 @@ export function authoredGame(options: GameOptions): { readonly files: Files; rea
     startupPrg: "start.prg",
     initBoard: "start.brd",
     initChar: "hero.tem",
-    packagePlugins: ["stock_menu"],
+    packagePlugins: [...(options.packages ?? ["stock_menu"])],
     useJoystick: 1,
     movementControls: 5,
     movementScanCodes: [0xcd, 0, 0xd0, 0, 0xcb, 0, 0xc8, 0],
@@ -251,6 +270,7 @@ export function authoredGame(options: GameOptions): { readonly files: Files; rea
   files.set(assetKey("bitmap/layout.png"), encodePng(1, 1, new Uint8Array([200, 40, 40, 255])));
   for (const name of ["move", "confirm", "cancel"]) files.set(assetKey(`media/${name}.wav`), waveBytes());
   files.set(assetKey("prg/start.prg"), new TextEncoder().encode("end()\n"));
+  for (const [name, source] of Object.entries(options.programs ?? {})) files.set(assetKey(`prg/${name}`), new TextEncoder().encode(source));
   return { files, index: createAssetIndex(paths), main: "main.gam" };
 }
 

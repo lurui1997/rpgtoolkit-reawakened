@@ -599,7 +599,7 @@ title = "Implement the phone as the actual game menu"
 description = "Present messages, quests, party, item use, equipment, save/load and settings through one editable phone UI over the existing game-state owners."
 verify = "Players open the phone through the normal in-world menu action, complete every phone action with supported input, invoke the shared Settings owner, and restore the real opening's message/objective plus inventory/equipment across cancel and failed saves/loads without duplicate state or a stock-menu visual detour."
 covers = ["E2", "E3", "E5"]
-after = [2, 5, "8.3", "8.4", "8.5", "8.7", "8.9", "8.10", "34.5", "34.7", "34.8"]
+after = [2, 5, "8.3", "8.4", "8.5", "8.7", "8.9", "8.10", "34.5", "34.7", "34.8", 66]
 hitl = false
 risk = "high"
 references = ["docs/design/basic-demo/starter-contract.md", "_bmad-output/initiative-rpgtoolkit-reawakened/epic-basic-demo/discovery/inception-proposal.md"]
@@ -853,3 +853,16 @@ after = []
 hitl = false
 risk = "low"
 references = ["docs/design/basic-demo/title-contract.md", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/4882"]
+
+[[entry]]
+id = 66
+tracker_id = "#5438"
+type = "story"
+title = "Let a project supply menu screens of its own that survive save and load"
+description = "A stock package a project opts into runs the project's own program as the main, items, equipment and abilities screens, registered at package start-up so restore can rebuild it. A Demo pack can set the package list."
+verify = "With the package listed after stock_menu, the menu key and ItemMenu run Prg/game-menu.prg; a save made inside the screen loads and resumes there; a missing program is reported and the game stays playable; without the package nothing changes."
+covers = ["E2", "E3"]
+after = []
+hitl = false
+risk = "medium"
+references = ["docs/spec/engine/plugins-and-battle.md#e-80-project-menu", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5438"]

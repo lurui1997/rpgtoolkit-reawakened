@@ -257,6 +257,7 @@ const WHITE: Colorref = { r: 255, g: 255, b: 255 };
  */
 export const KNOWN_PACKAGES: Readonly<Record<string, string>> = {
   stock_menu: "The stock menu screens: the main menu, items, equipment, abilities and shops (docs/spec/engine/plugins-and-battle.md).",
+  game_menu: "Your own menu: the menu screens run your Prg/game-menu.prg. List it after stock_menu (docs/spec/engine/plugins-and-battle.md#e-80-project-menu).",
   stock_battle: "The stock battle system: who fights, their charge bars, the default battle screen and its sounds (docs/spec/engine/battle.md#bat-1).",
 };
 

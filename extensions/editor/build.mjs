@@ -16,7 +16,7 @@ for (const file of ["extension.js", "extension.js.map", "extension.browser.js", 
 }
 await cp(resolve(repositoryRoot, "media/icons/png/tkr-128.png"), resolve(destination, "icon.png"));
 await cp(resolve(repositoryRoot, "media/icons/png/tkr-128.png"), resolve(destination, "tkr-128.png"));
-const assetFolders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg"];
+const assetFolders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg", "stock/game_menu"];
 for (const folder of assetFolders) {
   await cp(resolve(repositoryRoot, folder), resolve(destination, "player-assets", folder), { recursive: true });
 }

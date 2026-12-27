@@ -135,7 +135,7 @@ if (process.env.MOBILE_PROVENANCE_INSTRUMENT === "1") {
 
 // The bundled-asset list the page reads, plus the actual font/cursor files, so fetches work on a device without a dev server.
 const { readdirSync } = await import("node:fs");
-const folders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg"];
+const folders = ["media/fonts", "media/cursors", "media/soundfonts", "stock/stock_menu", "stock/stock_battle", "stock/stock_rpg", "stock/game_menu"];
 const bundled = folders.flatMap((folder) => {
   mkdirSync(join(mobile, "dist", folder), { recursive: true });
   return readdirSync(join(root, folder), { withFileTypes: true })
