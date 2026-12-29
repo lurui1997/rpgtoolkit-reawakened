@@ -485,6 +485,35 @@ test("a program edits and saves in Monaco with colouring, bookmarks, call tips, 
   expect(consoleProblems).toEqual([]);
   expect(await violations(page)).toEqual([]);
 });
+test("#5441 keyboard users can see why visual event cards cannot swap", async ({ page }) => {
+  const source = 'mwin("A")\nwait()\nmwincls()\ndelay(1)\n';
+  await installProject(page, [
+    { path: "Main/example.gam", bytes: main },
+    { path: PROGRAM, bytes: Array.from(Buffer.from(source)) },
+  ]);
+  await openProgram(page);
+  await page.getByRole("button", { name: "Visual events", exact: true }).click();
+  const pane = page.getByRole("region", { name: "Visual events" });
+  const previous = pane.getByRole("button", { name: "Move Show message up" });
+  const move = pane.getByRole("button", { name: "Move Show message down" });
+  const reason = pane.locator(`#${await move.getAttribute("aria-describedby")}`);
+  await expect(move).toHaveAttribute("aria-disabled", "true");
+  await expect(reason).toHaveText(/same number of lines/);
+  await previous.focus();
+  await page.keyboard.press("Tab");
+  await expect(move).toBeFocused();
+  await expect(reason).toBeInViewport();
+  expect(await reason.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return style.clipPath === "none" && element.getBoundingClientRect().width > 1;
+  })).toBe(true);
+  const before = await editorText(page);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  expect(await editorText(page)).toBe(before);
+  await expect(pane.getByRole("alert")).toHaveCount(0);
+});
+
 test("visual events edit, save, and run the same program in the real player", async ({ page }) => {
   const root = fileURLToPath(new URL("../../../docs/spec/examples/game", import.meta.url));
   const files: PickerInput[] = [];

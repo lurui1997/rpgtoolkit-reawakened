@@ -669,6 +669,7 @@ export {
   moveVisualEvent,
   nudgeVisualEvent,
   reorderVisualEvent,
+  visualEventSwapAvailability,
   applyVisualEventAction,
   VISUAL_EVENT_TEMPLATES,
   placedVisualEvents,

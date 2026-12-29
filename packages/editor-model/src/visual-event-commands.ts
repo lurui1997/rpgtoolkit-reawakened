@@ -30,8 +30,8 @@ export interface VisualEventCommandContext {
   readonly shown: boolean;
   /** The command card to act on, or null when none is selected. */
   readonly card: {
-    readonly canMoveUp: boolean;
-    readonly canMoveDown: boolean;
+    readonly canMoveUp: true | string;
+    readonly canMoveDown: true | string;
     readonly move: (direction: "up" | "down") => void;
     readonly remove: () => void;
     /** The card's file field, or null when it has none or the host has no file picker. */
@@ -48,7 +48,6 @@ export interface VisualEventCommandContext {
 const HIDDEN = "Open Visual events first.";
 const READ_ONLY = "The program is read only.";
 const NO_CARD = "Select a command card in Visual events first.";
-const NO_SWAP = "Only neighbouring supported commands can swap; code the builder does not edit stays where it is.";
 
 /** `true` when the pane is on screen and may change the program, otherwise the reason. */
 const canEdit = (context: VisualEventCommandContext): true | string => !context.shown ? HIDDEN : !context.readOnly || READ_ONLY;
@@ -94,7 +93,7 @@ export const VISUAL_EVENT_COMMAND_SET = defineCommands<VisualEventCommandContext
     category: "Edit",
     enabled: (context) => {
       const state = canEditCard(context);
-      return state !== true ? state : context.card!.canMoveUp || NO_SWAP;
+      return state !== true ? state : context.card!.canMoveUp;
     },
     run: (context) => context.card?.move("up"),
   },
@@ -105,7 +104,7 @@ export const VISUAL_EVENT_COMMAND_SET = defineCommands<VisualEventCommandContext
     category: "Edit",
     enabled: (context) => {
       const state = canEditCard(context);
-      return state !== true ? state : context.card!.canMoveDown || NO_SWAP;
+      return state !== true ? state : context.card!.canMoveDown;
     },
     run: (context) => context.card?.move("down"),
   },
