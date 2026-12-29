@@ -321,7 +321,7 @@ test("unit shards have a bounded job timeout and a timed-out shard fails the gat
   equal(success.status, 0);
 });
 
-test("gate skips a desktop job only when its cancelled legs are all macos-15 (#5217)", () => {
+test("gate makes only unsuccessful macOS desktop legs advisory (#5217)", () => {
   const gate = readWorkflowJobs().get("gate") ?? [];
   const start = gate.findIndex((line) => line.includes("# macos-skip:start"));
   const end = gate.findIndex((line) => line.includes("# macos-skip:end"));
@@ -333,13 +333,13 @@ test("gate skips a desktop job only when its cancelled legs are all macos-15 (#5
   const bin = mkdtempSync(join(tmpdir(), "gate-gh-"));
   try {
     writeFileSync(join(bin, "gh"), '#!/bin/sh\nprintf "%s\\n" "$LEGS"\n', { mode: 0o755 });
-    const verdict = (desktop, legs) => spawnSync("bash", ["-c", `${block}\n${guard}\necho "RESULTS=$RESULTS"`], {
+    const verdict = (desktop, legs, job = "desktop") => spawnSync("bash", ["-c", `${block}\n${guard}\necho "RESULTS=$RESULTS"`], {
       env: {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         LEGS: legs,
         RESULTS: `success ${desktop} success`,
-        NEEDS: JSON.stringify({ unit: { result: "success" }, desktop: { result: desktop }, "desktop-editor-package": { result: "success" } }),
+        NEEDS: JSON.stringify({ unit: { result: "success" }, desktop: { result: job === "desktop" ? desktop : "success" }, "desktop-editor-package": { result: job === "desktop-editor-package" ? desktop : "success" } }),
         GITHUB_REPOSITORY: "owner/repo",
         GITHUB_RUN_ID: "1",
       },
@@ -347,10 +347,21 @@ test("gate skips a desktop job only when its cancelled legs are all macos-15 (#5
     });
     const onlyMacos = verdict("cancelled", "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|cancelled\ndesktop (windows-2022)|success");
     equal(onlyMacos.status, 0, onlyMacos.stdout + onlyMacos.stderr);
-    match(onlyMacos.stdout, /::warning::desktop: its macos-15 leg was cancelled/u);
+    match(onlyMacos.stdout, /::warning::desktop: its macos-15 leg did not succeed/u);
     match(onlyMacos.stdout, /RESULTS=success success success/u);
+    const failedMacos = verdict("failure", "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|failure\ndesktop (windows-2022)|success");
+    equal(failedMacos.status, 0, failedMacos.stdout + failedMacos.stderr);
+    match(failedMacos.stdout, /::warning::desktop/u);
+    const timedOutMacos = verdict("failure", "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|timed_out\ndesktop (windows-2022)|success");
+    equal(timedOutMacos.status, 0, timedOutMacos.stdout + timedOutMacos.stderr);
+    const failedPackageMacos = verdict("failure", "desktop-editor-package (ubuntu-24.04)|success\ndesktop-editor-package (macos-15)|failure\ndesktop-editor-package (windows-2022)|success", "desktop-editor-package");
+    equal(failedPackageMacos.status, 0, failedPackageMacos.stdout + failedPackageMacos.stderr);
+    match(failedPackageMacos.stdout, /::warning::desktop-editor-package/u);
     for (const legs of [
-      "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|failure\ndesktop (windows-2022)|success",
+      "desktop (ubuntu-24.04)|failure\ndesktop (macos-15)|failure\ndesktop (windows-2022)|success",
+      "desktop (ubuntu-24.04)|timed_out\ndesktop (macos-15)|timed_out\ndesktop (windows-2022)|success",
+      "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|\ndesktop (windows-2022)|success",
+      "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|failure",
       "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|cancelled\ndesktop (windows-2022)|cancelled",
       "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|cancelled\ndesktop (windows-2022)|",
       "",
@@ -361,7 +372,7 @@ test("gate skips a desktop job only when its cancelled legs are all macos-15 (#5
     }
     const abandoned = verdict("abandoned", "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|cancelled\ndesktop (windows-2022)|success");
     equal(abandoned.status, 0, abandoned.stdout + abandoned.stderr);
-    equal(verdict("failure", "desktop (macos-15)|failure").status, 1, "a failed desktop job is never skipped");
+    equal(verdict("failure", "desktop (macos-15)|failure").status, 1, "a missing required leg is never skipped");
   } finally {
     rmSync(bin, { recursive: true, force: true });
   }

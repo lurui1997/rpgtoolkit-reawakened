@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,6 +14,88 @@ const CANARY_HOST = "editor-canary.tk-reawakened.com";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const PAGE = '<title>RPG Toolkit editor</title>\n<span id="build-badge" class="tkr-web-build"></span>';
+
+const workflow = readFileSync(new URL("../../../.github/workflows/canary.yml", import.meta.url), "utf8");
+const scripts = [...workflow.matchAll(/cat > "\$RUNNER_TEMP\/newest-passed\.sh" <<'SCRIPT'\n([\s\S]*?)\n          SCRIPT/g)]
+  .map((match) => match[1].replace(/^          /gm, ""));
+
+test("both deployment jobs accept main push completion without requiring overall success", () => {
+  assert.equal(scripts.length, 2);
+  assert.equal((workflow.match(/github\.event\.workflow_run\.event == 'push'/g) ?? []).length, 2);
+  assert.doesNotMatch(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
+});
+
+for (const [index, script] of scripts.entries()) test(`canary selection ${index} requires the successful gate of the same run attempt`, () => {
+  const root = mkdtempSync(join(tmpdir(), "tkr-canary-selection-"));
+  try {
+    writeFileSync(join(root, "gh"), `#!/bin/bash
+set -euo pipefail
+case "$*" in
+  *actions/workflows/ci.yml/runs*) cat "$FIXTURES/runs.json" ;;
+  *actions/runs/*/attempts/*/jobs*) path="\${*: -1}"; path="\${path%%/jobs*}"; attempt="\${path##*/}"; path="\${path%/attempts/*}"; id="\${path##*/}"; cat "$FIXTURES/$id-$attempt.json" ;;
+  *commits?*) cat "$FIXTURES/commits.json" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const run = (id, head_sha, overrides = {}) => ({
+      id, head_sha, run_attempt: 1, status: "completed", conclusion: "failure", event: "push",
+      head_branch: "main", head_repository: { full_name: "owner/repo" }, ...overrides,
+    });
+    const gate = (conclusion = "success", status = "completed") => ({ name: "gate", status, conclusion });
+    writeFileSync(join(root, "runs.json"), JSON.stringify({ workflow_runs: [
+      run(1, "new", { event: "pull_request" }),
+      run(2, "new", { head_repository: { full_name: "other/repo" } }),
+      run(3, "new", { head_branch: "other" }),
+      run(4, "new", { status: "in_progress" }),
+      run(5, "new"),
+      run(6, "middle", { conclusion: "cancelled", run_attempt: 2 }),
+      run(7, "old"),
+      run(8, "old"),
+    ] }));
+    writeFileSync(join(root, "commits.json"), JSON.stringify([{ sha: "new" }, { sha: "middle" }, { sha: "old" }]));
+    for (const [id, jobs] of Object.entries({
+      "5-1": [gate("failure")],
+      "6-2": [gate(), { name: "macos", status: "completed", conclusion: "cancelled" }],
+      "7-1": [gate()],
+      "8-1": [{ name: "unit", status: "completed", conclusion: "success" }],
+    })) writeFileSync(join(root, `${id}.json`), JSON.stringify({ jobs }));
+
+    const execute = (script) => spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${root}:${process.env.PATH}`, FIXTURES: root, GITHUB_REPOSITORY: "owner/repo" },
+    });
+    let result = execute(script);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "middle");
+
+    writeFileSync(join(root, "6-2.json"), JSON.stringify({ jobs: [gate("success", "in_progress")] }));
+    result = execute(script);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "old");
+
+    writeFileSync(join(root, "7-1.json"), JSON.stringify({ jobs: [] }));
+    result = execute(script);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "");
+
+    writeFileSync(join(root, "6-2.json"), JSON.stringify({ jobs: [gate(), gate()] }));
+    result = execute(script);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "");
+
+    rmSync(join(root, "5-1.json"));
+    result = execute(script);
+    assert.notEqual(result.status, 0);
+    writeFileSync(join(root, "5-1.json"), JSON.stringify({ jobs: [gate("failure")] }));
+    writeFileSync(join(root, "6-2.json"), JSON.stringify({ jobs: [gate()] }));
+    rmSync(join(root, "8-1.json"));
+    result = execute(script);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "middle");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("stamp names the commit in the title and a badge", () => {
   const stamped = stampCanary(PAGE, SHA);
