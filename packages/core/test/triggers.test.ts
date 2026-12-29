@@ -12,12 +12,13 @@ import { PACKAGE_ROOT } from "../src/formats/resolver/model.ts";
 import { createAssetIndex } from "../src/formats/resolver/resolver.ts";
 import { coordLayout, tileToPixel, boardPixelSize } from "../src/world/coords.ts";
 import { applySpriteEffect } from "../src/script/packs/movement.ts";
+import { applyUiEffect } from "../src/script/packs/ui.ts";
 import { enqueueDirectionMove, runMovementPhase } from "../src/sprites/movement.ts";
 import { placeSelectedPlayer } from "../src/sprites/runtime.ts";
 import type { EffectRecord } from "../src/script/effects.ts";
 import type { WorldBoard, WorldItem, WorldProgram } from "../src/world/model.ts";
 
-import { applyInputEvent } from "../src/input/input.ts";
+import { applyInputEvent, createInputSection } from "../src/input/input.ts";
 import { routePointerUpActivations, runInputPhase } from "../src/input/registration.ts";
 const ref = (text: string) => ({ kind: "inline" as const, text, ir: "1", dialect: "tk3" as const });
 const rectangle = (left: number, top: number, right: number, bottom: number) => [
@@ -232,6 +233,60 @@ test("a released pointer tap without an eligible item remains a ground click", (
   equal(state.input.keys.length, 0, "no confirm edge is generated");
   equal((state.sprites.players[0]?.queue.moves.length ?? 0) > 0, true, "the ordinary click-to-walk path is retained");
 });
+test("UI-claimed activation keys do not trigger items or programs in the same tick", () => {
+  for (const target of ["item", "region"] as const) {
+    for (const key of ["Enter", "Escape"] as const) {
+      const world = target === "item" ? board([], [item(0, 16, 0, 1)]) : board([region(0, 1)]);
+      const state = stateWith(world, target === "item" ? [itemActor(world, world.items![0]!, 0)] : []);
+      state.input = createInputSection({ bindings: { keys: { Enter: "ENTER", Escape: "ESC" } } });
+      state.triggers.lastKeySeq = 0;
+      applyInputEvent(state.input, { kind: "key", name: key, code: key, char: null, down: true });
+      const sequence = state.input.keys[0]?.seq;
+      if (sequence === undefined) throw new Error("expected key sequence");
+      if (key === "Enter") {
+        state.ui.surfaceActivated = { owner: 7, surfaceId: "menu", itemId: "close", index: 0, action: null, inputSeq: sequence, cancelled: false };
+        applyUiEffect(state, "uiActivated", [7]);
+      } else {
+        state.ui.surfaceCancelled = true;
+        state.ui.surfaceCancelledOwner = 7;
+        state.ui.surfaceCancelledSeq = sequence;
+        applyUiEffect(state, "uiCancelled", [7]);
+      }
+      equal(runTriggersPhase(state, { programRef: (name) => ref(name) }).length, 0, `${key} claim must not activate ${target}`);
+      applyInputEvent(state.input, { kind: "key", name: key, code: key, char: null, down: false });
+      applyInputEvent(state.input, { kind: "key", name: key, code: key, char: null, down: true });
+      equal(runTriggersPhase(state, { programRef: (name) => ref(name) })[0]?.key, `${target}:0`, `a fresh ${key} still activates ${target}`);
+    }
+  }
+});
+test("a UI-claimed held confirmation cannot leak through the deferred boot poll", () => {
+  const world = board([], [item(0, 16, 0, 1)]);
+  const state = stateWith(world, [itemActor(world, world.items![0]!, 0)]);
+  state.input = createInputSection({ bindings: { keys: { Enter: "confirm" } } });
+  applyInputEvent(state.input, { kind: "key", name: "Enter", code: "Enter", char: null, down: true });
+  const sequence = state.input.keys[0]?.seq;
+  if (sequence === undefined) throw new Error("expected key sequence");
+  state.ui.surfaceActivated = { owner: 7, surfaceId: "menu", itemId: "close", index: 0, action: null, inputSeq: sequence, cancelled: false };
+  applyUiEffect(state, "uiActivated", [7]);
+  equal(runTriggersPhase(state, { programRef: (name) => ref(name) }).length, 0);
+});
+
+test("an unclaimed activation in the same tick as a claimed press still triggers", () => {
+  const world = board([], [item(0, 16, 0, 1)]);
+  const state = stateWith(world, [itemActor(world, world.items![0]!, 0)]);
+  state.input = createInputSection({ bindings: { keys: { Enter: "ENTER", Escape: "ESC" } } });
+  state.triggers.lastKeySeq = 0;
+  applyInputEvent(state.input, { kind: "key", name: "Escape", code: "Escape", char: null, down: true });
+  const sequence = state.input.keys[0]?.seq;
+  if (sequence === undefined) throw new Error("expected key sequence");
+  state.ui.surfaceCancelled = true;
+  state.ui.surfaceCancelledOwner = 7;
+  state.ui.surfaceCancelledSeq = sequence;
+  applyUiEffect(state, "uiCancelled", [7]);
+  applyInputEvent(state.input, { kind: "key", name: "Enter", code: "Enter", char: null, down: true });
+  equal(runTriggersPhase(state, { programRef: (name) => ref(name) })[0]?.key, "item:0");
+});
+
 test("trigger precedence, conditions, re-arm and key dispatch are deterministic", () => {
   const world = board([region(0), region(1)], [item(0, 0, 0), item(1, 8, 0)]);
   const state = stateWith(world, [itemActor(world, world.items![0]!, 0), itemActor(world, world.items![1]!, 1)]);

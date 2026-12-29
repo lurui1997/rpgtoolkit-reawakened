@@ -398,9 +398,13 @@ export function runTriggersPhase(state: GameState, options: TriggerPhaseOptions 
       && (state.input.held.ENTER === true || state.input.held.Enter === true
         || state.input.held.Space === true || state.input.held[" "] === true));
   const unbound = Object.keys(state.input.bindings.keys).length === 0;
-  const activationEntries = state.input.keys.filter((entry) => entry.seq > section.lastKeySeq && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound));
+  const claims = state.engine.claims ?? [];
+  const activationEntries = state.input.keys.filter((entry) => entry.seq > section.lastKeySeq && !claims.includes(entry.seq) && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound));
   const pointerTarget = activationEntries[0]?.target;
-  const key = (bootPoll && heldActivation) || activationEntries.length > 0;
+  const claimedActivation = bootPoll && state.input.keys.some((entry) => claims.includes(entry.seq)
+    && (entry.action !== "ESC" || entry.resolvedActions.includes("confirm"))
+    && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound));
+  const key = (bootPoll && heldActivation && !claimedActivation) || activationEntries.length > 0;
   if (bootPoll) section.lastKeySeq = 0;
   if (activationEntries.length > 0) section.lastKeySeq = activationEntries[0]!.seq;
   else for (const entry of state.input.keys) if (entry.seq > section.lastKeySeq) section.lastKeySeq = entry.seq;

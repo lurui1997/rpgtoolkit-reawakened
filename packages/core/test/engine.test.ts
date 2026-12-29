@@ -5,6 +5,8 @@ import { addActor, applyEmitterOp, assetKey, IR_VERSION, createAssetIndex, creat
 import { inputPhaseRegistration } from "../src/input/registration.ts";
 import { markInternalPhaseRegistration } from "../src/engine/internal-phase-registration.ts";
 import { applyUiEffect } from "../src/script/packs/ui.ts";
+import { actorFromSource } from "../src/sprites/model.ts";
+import { triggerPhaseRegistration } from "../src/triggers/runtime.ts";
 import { resetUiForProgramStart } from "../src/save/sections/ui.ts";
 import { resolveManifestPlugins } from "../src/engine/boot.ts";
 import { ensureScriptScreen, SCRIPT_SCREEN, surfaceBytesEncodedForDiagnostics } from "../src/raster/surfaces.ts";
@@ -631,6 +633,35 @@ test("fallback modal actions are claimed only by their captured modal after earl
   equal(engine.runnerControlPointerPreemption(300, 200), 2, "stale A confirmation cannot dismiss B");
 });
 
+
+test("a screen's claimed Enter or Escape does not activate a program when the script returns", () => {
+  for (const key of ["Enter", "Escape"] as const) {
+    const capture = captureState();
+    const command = key === "Enter" ? "answer = uiActivated()" : "answer = uiCancelled()";
+    const engine = programEngine([
+      'uiBegin("title", "menu", 0, 0, 16, 16)', 'uiItem("Close")', "uiEnd()", "sleep(1)", command, "end()",
+    ].join("\n"), [capture.registration, triggerPhaseRegistration({ programRef: () => ({ kind: "inline", text: "end()", ir: IR_VERSION, dialect: "tk3" }) })]);
+    engine.advance(1, []);
+    const state = capture.state();
+    if (state === undefined || state.world.board == null) throw new Error("expected board state");
+    const board = {
+      ...state.world.board,
+      programs: [{
+        program: "trigger.prg", graphic: "", initialVar: "", initialValue: "", finalVar: "", finalValue: "",
+        activate: 0, activationType: 1, repeatDistance: 0, layer: 1,
+        points: [{ x: -32, y: -32 }, { x: 32, y: -32 }, { x: 32, y: 32 }, { x: -32, y: 32 }],
+        closed: 1, handle: "trigger",
+      }],
+    };
+    state.world = { ...state.world, board };
+    state.sprites.players = [actorFromSource({ id: "player", kind: "player", source: "hero", x: 0, y: 0, layer: 1, facing: "E", controlled: true }, board, 0, null)];
+    state.sprites.selectedPlayer = "player";
+    state.triggers.lastKeySeq = 0;
+    engine.advance(1, [{ tick: 1, event: { kind: "key", name: key, code: key, char: null, down: true } }]);
+    equal(state.vm.globals.answer, key === "Enter" ? 0 : 1, `${key} reached the screen`);
+    equal(state.triggers.fired["region:0"], undefined, `${key} did not activate the program`);
+  }
+});
 
 test("default Enter and Escape claims prevent Get from reading the same key", () => {
   for (const key of ["Enter", "Escape"] as const) {
