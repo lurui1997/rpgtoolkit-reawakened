@@ -21,6 +21,7 @@ const QUEUE_REF = `refs/heads/gh-readonly-queue/main/pr-42-${"c".repeat(40)}`;
 function prRun(overrides = {}) {
   return {
     id: 7,
+    run_attempt: 1,
     path: ".github/workflows/ci.yml",
     status: "completed",
     conclusion: "success",
@@ -40,7 +41,7 @@ function fakeApi(artifacts, runs, jobs = new Map()) {
     asked.push(path);
     if (path.startsWith(`/repos/${REPO}/actions/artifacts?`)) return { total_count: artifacts.length, artifacts };
     if (path.startsWith(`/repos/${REPO}/actions/workflows/ci.yml/runs?`)) return { total_count: runs.size, workflow_runs: [...runs.values()] };
-    const jobRun = /\/actions\/runs\/(\d+)\/jobs\?/u.exec(path);
+    const jobRun = /\/actions\/runs\/(\d+)\/attempts\/\d+\/jobs\?/u.exec(path);
     if (jobRun !== null) {
       const list = jobs.get(Number(jobRun[1])) ?? [{ name: "gate", status: "completed", conclusion: "success" }];
       return { total_count: list.length, jobs: list };
@@ -126,6 +127,31 @@ test("a successful gate in a different run cannot prove this run", async () => {
   const runs = new Map([[7, prRun({ conclusion: "failure" })], [8, prRun({ id: 8, pull_requests: [{ number: 41 }] })]]);
   const jobs = new Map([[7, []], [8, [{ name: "gate", status: "completed", conclusion: "success" }]]]);
   equal((await queue(fakeApi([artifact(7), artifact(8)], runs, jobs).api)).proven, false);
+});
+
+test("proof and release inspect the recorded attempt, not a newer rerun", async () => {
+  const run = prRun({ run_attempt: 2, event: "push", head_branch: "main", head_sha: HEAD });
+  const attemptApi = (candidate) => {
+    const base = fakeApi([artifact(7)], new Map([[7, candidate]])).api;
+    const asked = [];
+    const api = async (path) => {
+      asked.push(path);
+      if (path.includes("/jobs?")) {
+        return { total_count: 1, jobs: [{ name: "gate", status: "completed", conclusion: path.includes("/attempts/2/") ? "failure" : "success" }] };
+      }
+      return base(path);
+    };
+    return { api, asked };
+  };
+  const release = attemptApi(run);
+  equal(await findReleaseRun({ api: release.api, repo: REPO, headSha: HEAD }), null);
+  match(release.asked.find((path) => path.includes("/jobs?")), /\/attempts\/2\/jobs\?/u);
+  const proof = attemptApi(prRun({ run_attempt: 2 }));
+  equal((await queue(proof.api)).proven, false);
+  match(proof.asked.find((path) => path.includes("/jobs?")), /\/attempts\/2\/jobs\?/u);
+  const missing = prRun({ run_attempt: undefined });
+  equal((await queue(fakeApi([artifact(7)], new Map([[7, missing]])).api)).proven, false);
+  equal(await findReleaseRun({ api: fakeApi([], new Map([[7, { ...run, run_attempt: 0 }]])).api, repo: REPO, headSha: HEAD }), null);
 });
 
 test("gate lookup reads every jobs page and fails closed on a truncated page", async () => {
@@ -261,7 +287,7 @@ test("workflow: the classify step reuses a proof on the queue and main, uses the
     if (request.url.startsWith(`/repos/${REPO}/actions/artifacts?`)) {
       return reply(200, { artifacts: request.url.includes(tree) ? [{ name: `ci-proof-${tree}`, expired: false, created_at: "2026-12-14T00:00:00Z", workflow_run: { id: 7 } }] : [] });
     }
-    if (request.url.startsWith(`/repos/${REPO}/actions/runs/7/jobs?`)) {
+    if (request.url.startsWith(`/repos/${REPO}/actions/runs/7/attempts/1/jobs?`)) {
       return reply(200, { total_count: 1, jobs: [{ name: "gate", status: "completed", conclusion: "success" }] });
     }
     if (request.url === `/repos/${REPO}/actions/runs/7`) {

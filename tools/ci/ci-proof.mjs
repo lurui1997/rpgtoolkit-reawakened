@@ -31,10 +31,11 @@ export function queuePullRequest(headRef) {
   return match === null ? null : Number(match[1]);
 }
 
-async function successfulGate(api, repo, runId) {
+async function successfulGate(api, repo, runId, attempt) {
+  if (!Number.isSafeInteger(attempt) || attempt < 1) return false;
   const gates = [];
   for (let page = 1; ; page += 1) {
-    const listing = await api(`/repos/${repo}/actions/runs/${runId}/jobs?per_page=100&page=${page}`);
+    const listing = await api(`/repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100&page=${page}`);
     if (!Array.isArray(listing?.jobs) || !Number.isSafeInteger(listing.total_count) || listing.total_count < 0) return false;
     gates.push(...listing.jobs.filter((job) => job?.name === "gate"));
     if (page * 100 >= listing.total_count) break;
@@ -52,7 +53,7 @@ export async function findReleaseRun({ api, repo, headSha }) {
       if (run?.path !== CI_WORKFLOW_PATH || run.status !== "completed" || run.event !== "push"
         || run.head_branch !== "main" || run.head_sha !== headSha || !Number.isSafeInteger(run.id)
         || run.repository?.full_name !== repo || run.head_repository?.full_name !== repo) continue;
-      if (await successfulGate(api, repo, run.id)) return run.id;
+      if (await successfulGate(api, repo, run.id, run.run_attempt)) return run.id;
     }
     if (page * 100 >= listing.total_count || listing.workflow_runs.length !== 100) return null;
   }
@@ -103,7 +104,7 @@ export async function findProof({ api, repo, event, tree, headSha, headRef, curr
     if (run.status !== "completed") continue;
     if (run.repository?.full_name !== repo || run.head_repository?.full_name !== repo) continue;
     const label = accepts(run);
-    if (typeof label === "string" && run.id === artifact.workflow_run.id && await successfulGate(api, repo, run.id)) {
+    if (typeof label === "string" && run.id === artifact.workflow_run.id && await successfulGate(api, repo, run.id, run.run_attempt)) {
       return { proven: true, runId: run.id, label };
     }
   }

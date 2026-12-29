@@ -44,18 +44,23 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/newest-passed.sh" <<'SCRIPT'
           set -euo pipefail
-          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100" \
-            | jq -r --arg repo "$GITHUB_REPOSITORY" \
-                '.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .status == "completed" and .head_repository.full_name == $repo) | [.id, .head_sha] | @tsv' \
-            | while IFS=$'\t' read -r run sha; do
-                jobs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?per_page=100")" || exit 1
-                if jq -se 'any(.[].jobs[]; .name == "gate" and .status == "completed" and .conclusion == "success")' <<< "$jobs" > /dev/null; then
-                  printf '%s\n' "$sha"
-                fi
-              done | jq -Rsc 'split("\n") | map(select(length > 0))')"
-          # Main's own order decides which is newest, so rerunning an old commit's CI cannot bring that commit back.
-          gh api "repos/${GITHUB_REPOSITORY}/commits?sha=main&per_page=100" \
-            | jq -r --argjson passed "$passed" '[.[].sha | select(. as $sha | $passed | index($sha))] | first // empty'
+          runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100")"
+          commits="$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=main&per_page=100")"
+          # Main's order, not CI completion order, decides which commit is newest.
+          candidates="$(jq -nr --argjson runs "$runs" --argjson commits "$commits" --arg repo "$GITHUB_REPOSITORY" '
+            $commits[] as $commit | $runs.workflow_runs[]
+            | select(.event == "push" and .head_branch == "main" and .status == "completed"
+                and .head_repository.full_name == $repo and .head_sha == $commit.sha
+                and (.id | type == "number") and (.run_attempt | type == "number" and . > 0))
+            | [.id, .run_attempt, .head_sha] | @tsv')"
+          while IFS=$'\t' read -r run attempt sha; do
+            [ -n "$run" ] || continue
+            jobs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=100")"
+            if jq -se '[.[].jobs[] | select(.name == "gate")] | length == 1 and .[0].status == "completed" and .[0].conclusion == "success"' <<< "$jobs" > /dev/null; then
+              printf '%s\n' "$sha"
+              break
+            fi
+          done <<< "$candidates"
           SCRIPT
           sha="$(bash "$RUNNER_TEMP/newest-passed.sh")"
           if [ -n "$sha" ]; then
@@ -224,18 +229,23 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/newest-passed.sh" <<'SCRIPT'
           set -euo pipefail
-          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100" \
-            | jq -r --arg repo "$GITHUB_REPOSITORY" \
-                '.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .status == "completed" and .head_repository.full_name == $repo) | [.id, .head_sha] | @tsv' \
-            | while IFS=$'\t' read -r run sha; do
-                jobs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?per_page=100")" || exit 1
-                if jq -se 'any(.[].jobs[]; .name == "gate" and .status == "completed" and .conclusion == "success")' <<< "$jobs" > /dev/null; then
-                  printf '%s\n' "$sha"
-                fi
-              done | jq -Rsc 'split("\n") | map(select(length > 0))')"
-          # Main's own order decides which is newest, so rerunning an old commit's CI cannot bring that commit back.
-          gh api "repos/${GITHUB_REPOSITORY}/commits?sha=main&per_page=100" \
-            | jq -r --argjson passed "$passed" '[.[].sha | select(. as $sha | $passed | index($sha))] | first // empty'
+          runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100")"
+          commits="$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=main&per_page=100")"
+          # Main's order, not CI completion order, decides which commit is newest.
+          candidates="$(jq -nr --argjson runs "$runs" --argjson commits "$commits" --arg repo "$GITHUB_REPOSITORY" '
+            $commits[] as $commit | $runs.workflow_runs[]
+            | select(.event == "push" and .head_branch == "main" and .status == "completed"
+                and .head_repository.full_name == $repo and .head_sha == $commit.sha
+                and (.id | type == "number") and (.run_attempt | type == "number" and . > 0))
+            | [.id, .run_attempt, .head_sha] | @tsv')"
+          while IFS=$'\t' read -r run attempt sha; do
+            [ -n "$run" ] || continue
+            jobs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=100")"
+            if jq -se '[.[].jobs[] | select(.name == "gate")] | length == 1 and .[0].status == "completed" and .[0].conclusion == "success"' <<< "$jobs" > /dev/null; then
+              printf '%s\n' "$sha"
+              break
+            fi
+          done <<< "$candidates"
           SCRIPT
           sha="$(bash "$RUNNER_TEMP/newest-passed.sh")"
           if [ -n "$sha" ]; then
