@@ -1152,7 +1152,9 @@ export function createDocumentWorkspace(options: WorkspaceOptions): DocumentWork
       // before that document's dirty flag is read.
       for (const document of [...documents.values()]) {
         if (documents.get(document.identity.key) !== document) continue;
+        console.info("DIAG5458 settle start", document.kind);
         const outcome = await pendingEditsOf(document).settle("explicit");
+        console.info("DIAG5458 settle end", document.kind, outcome.ok);
         if (!outcome.ok) {
           results.push({ document: document.identity.path, result: { ok: false, failure: { document: document.identity.path, kind: "format", code: null, message: outcome.message } } });
           continue;
@@ -1163,7 +1165,9 @@ export function createDocumentWorkspace(options: WorkspaceOptions): DocumentWork
           continue;
         }
         if (!document.getSnapshot().dirty) continue;
+        console.info("DIAG5458 write start", document.kind);
         results.push({ document: document.identity.path, result: await document.save(reason) });
+        console.info("DIAG5458 write end", document.kind);
       }
       return results;
     },

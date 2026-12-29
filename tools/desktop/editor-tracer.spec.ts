@@ -196,7 +196,10 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
     running = app;
     const problems: string[] = [];
     page.on("pageerror", (error) => problems.push(error.message));
-    page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
+    page.on("console", (message) => {
+      if (message.type() === "error") problems.push(message.text());
+      if (message.text().startsWith("DIAG5458")) console.log(message.text());
+    });
     const title = page.getByLabel("Game title");
     // An open that fails leaves its reason in the status line. Without it this failure says only that the field is missing (#5265).
     await expect(title).toHaveValue("demo").catch(async (error: Error) => {
@@ -245,8 +248,16 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
     await expect(page.getByRole("tab", { name: "Main/demo.gam" })).toHaveCount(0);
     await title.fill("copied");
     await page.getByLabel("Game title").press("Tab");
+    await page.evaluate(() => {
+      const status = document.querySelector("#host-status");
+      if (status) new MutationObserver(() => console.info("DIAG5458 status", status.textContent === "Saved 1 file." ? "saved" : "other")).observe(status, { childList: true, characterData: true, subtree: true });
+    });
     await command("Save All");
-    await expect(page.locator("#host-status")).toHaveText("Saved 1 file.");
+    await expect(page.locator("#host-status")).toHaveText("Saved 1 file.").catch((error: Error) => {
+      const saved = readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"));
+      console.log("DIAG5458 disk title copied", saved.ok && saved.value.gameTitle === "copied");
+      throw error;
+    });
     expect(readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"))).toMatchObject({ ok: true, value: { gameTitle: "copied" } });
 
     // The page may use the clipboard, as the board's copy and paste do.
