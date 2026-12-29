@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { newProjectMainFile, writeMainFile } from "@tk-reawakened/editor-model/testing";
 import type * as vscode from "vscode";
-import { buildNewBoard, createDocumentWorkspace, kindById, type AnyDocument, type CurationRequest } from "@tk-reawakened/editor-model";
+import { buildNewBoard, createDocumentWorkspace, kindById, readScene, type AnyDocument, type CurationRequest } from "@tk-reawakened/editor-model";
 import { createBrowserSession } from "@tk-reawakened/editor-ui/browser-session";
 import { platformError, type FileSystemService, type PlatformResult } from "@tk-reawakened/platform-services";
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
@@ -22,7 +22,7 @@ const emptyTileset = Uint8Array.of(20, 0, 0, 0, 6, 0);
 
 // Drive the actual VS Code receivers. Only VS Code APIs are substituted; checkpoints and drafts use real project files.
 const fakeVscode = `
-export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], choiceIndex: 0, pathChoiceIndex: 0 };
+export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null };
 const disposable = { dispose() {} };
 const event = () => {
   state.listeners += 1;
@@ -38,6 +38,8 @@ export const FileType = { File: 1, Directory: 2, SymbolicLink: 64 };
 export const ViewColumn = { Beside: 2 };
 export const UIKind = { Desktop: 1 };
 export const env = { uiKind: 1 };
+export class Range { constructor(start, end) { this.start = start; this.end = end; } }
+export class WorkspaceEdit { replace(uri, range, text) { this.change = { uri, range, text }; } }
 export class FileSystemError extends Error {
   constructor(error) { super(error.message); this.code = { "not-found": "FileNotFound", "not-a-directory": "FileNotADirectory", "is-a-directory": "FileIsADirectory" }[error.code]; }
 }
@@ -49,6 +51,8 @@ export const workspace = {
   getWorkspaceFolder: (uri) => state.open && (uri.path === "/project" || uri.path.startsWith("/project/")) ? folder : undefined,
   get workspaceFolders() { return state.open ? [folder] : []; },
   textDocuments: [],
+  applyEdit: async (edit) => state.apply(edit),
+  save: async (uri) => state.save(uri),
   onDidChangeTextDocument: event,
   onDidChangeWorkspaceFolders: event,
   onWillSaveTextDocument: event,
@@ -126,7 +130,7 @@ const [{ createNativeTerrainTextEditorProvider }, { openVscodeTilesetCurationPan
   import(fakeUrl) as Promise<{
     readonly Uri: new (path: string) => vscode.Uri;
     readonly createPanel: () => TestPanel;
-    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; choiceIndex: number; pathChoiceIndex: number };
+    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
   }>,
 ]).finally(() => hooks.deregister());
 
@@ -431,6 +435,58 @@ async function send(panel: TestPanel, requestId: string, request: CurationReques
   ok(reply?.type === "tileset-curation-result", `No response for ${requestId}`);
   return reply.result;
 }
+
+test("rapid placement nudges apply in order against the current VS Code document", async () => {
+  const { workspace, context, gamePort } = fixture();
+  const provider = createNativeTerrainTextEditorProvider(
+    context, () => "", () => workspace.history,
+    () => { throw new Error("This test does not run the game"); },
+    () => createBrowserSession(), gamePort,
+  );
+  const panel = fake.createPanel();
+  let text = `${sceneText.replace("floors: [{id: ground, tiles: [[1, 0]]}]", "floors: [{id: ground, tiles: [[1, 0]]}, {id: upper}]")}\nplacedPacks:\n  - {instanceId: lamp, pack: Packs/a.tkrpack, asset: lamp, floor: ground, x: 0, y: 0}\n`;
+  let version = 1;
+  const document = {
+    uri: new fake.Uri("/project/Boards/A.tkrscn"), get version() { return version; }, isDirty: true, isClosed: false,
+    getText: () => text, positionAt: (offset: number) => offset,
+  } as unknown as vscode.TextDocument;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let count = 0;
+  fake.state.apply = async ({ change }) => {
+    count += 1;
+    if (count === 1) { started.resolve(); await release.promise; }
+    text = text.slice(0, change.range.start) + change.text + text.slice(change.range.end);
+    version += 1;
+    return true;
+  };
+  let savedText = "";
+  fake.state.save = async () => { savedText = text; return undefined; };
+  try {
+    await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
+    const first = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
+    await started.promise;
+    const second = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 0, dy: 1 });
+    const floor = panel.receive({ type: "placement-floor", instanceId: "lamp", floor: "upper" });
+    const save = panel.receive({ type: "save" });
+    release.resolve();
+    await Promise.all([first, second, floor, save]);
+    const parsed = readScene(text);
+    ok(parsed.ok);
+    deepEqual([parsed.scene.placedPacks?.[0]?.x, parsed.scene.placedPacks?.[0]?.y, parsed.scene.placedPacks?.[0]?.floor], [1, 1, "upper"]);
+    equal(savedText, text, "Save sees both nudges and the floor edit");
+    equal(count, 3);
+    await panel.receive({ type: "edit", revision: 1, terrain: {}, placements: [] });
+    equal(count, 3, "a stale whole-scene edit cannot erase the placement");
+    equal(text, savedText);
+  } finally {
+    fake.state.apply = null;
+    fake.state.save = null;
+    panel.dispose();
+    for (const subscription of context.subscriptions) subscription.dispose();
+    workspace.dispose();
+  }
+});
 
 test("closing the first native scene preserves the owning game's staged edits for a second or reopened scene", async () => {
   const { host, workspace, context, gamePort } = fixture({

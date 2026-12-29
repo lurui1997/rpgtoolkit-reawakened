@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { applyNativeRegionBrushStamp, applyTerrainSceneEdit, createSceneBuildOwnership, createSceneBuildOwnershipStorage, loadTerrainSceneProjectInventory, prepareNativeRegionBrush, prepareTerrainSceneProject, previewTerrainSceneProject, readScene, reviewTerrainSceneConflicts, terrainSceneAssets, writePreparedTerrainSceneProject, type BoardPicture, type CurationOwner, type DocumentHistoryStore, type Scene, type TerrainSceneConflictDialogs, type NativeRegionBrushPreparation, type TerrainSceneProjectInventory, type TilesetCurationPort } from "@tk-reawakened/editor-model";
+import { applyNativeRegionBrushStamp, applyTerrainSceneEdit, createSceneBuildOwnership, createSceneBuildOwnershipStorage, loadTerrainSceneProjectInventory, moveScenePackPlacement, prepareNativeRegionBrush, prepareTerrainSceneProject, previewTerrainSceneProject, readScene, reviewTerrainSceneConflicts, setScenePackPlacements, terrainSceneAssets, writePreparedTerrainSceneProject, type BoardPicture, type CurationOwner, type DocumentHistoryStore, type Scene, type TerrainSceneConflictDialogs, type NativeRegionBrushPreparation, type TerrainSceneProjectInventory, type TilesetCurationPort } from "@tk-reawakened/editor-model";
 import { platformError, platformOk, type PlatformResult, type RunService } from "@tk-reawakened/platform-services";
 import { createBrowserSession, type BrowserSession } from "@tk-reawakened/editor-ui/browser-session";
 import type { NativeRegionBrushSelection, NativeRegionBrushStampRequest } from "@tk-reawakened/editor-ui";
@@ -53,6 +53,7 @@ export function createNativeTerrainTextEditorProvider(
   curationPortForOwner: (folder: vscode.WorkspaceFolder, owner: CurationOwner) => TilesetCurationPort,
 ): vscode.CustomTextEditorProvider {
   const panels = new Map<string, Set<Panel>>();
+  const sceneWrites = new Map<string, Promise<void>>();
   /** Each open scene's asset re-read, called when a tileset document changes; a scene's own edits are not asset changes. */
   const assetReloads = new Set<() => Promise<void>>();
   /** A debounced read must not beat a save: saving is when the new bytes reach disk, so a save reads at once. */
@@ -359,7 +360,7 @@ export function createNativeTerrainTextEditorProvider(
           await panel.webview.postMessage({ type: "native-brush-stamp-result", requestId: message.requestId, result: refuse(error instanceof Error ? error.message : String(error)) });
         } finally { active.finish(); }
       };
-      panel.webview.onDidReceiveMessage(async (value: unknown) => {
+      const receiveMessage = async (value: unknown): Promise<void> => {
         if (disposed || typeof value !== "object" || value === null || !("type" in value)) return;
         if (value.type === "tileset-curation") {
           const response = await handleTilesetCurationBridgeRequest(value, curationPort, () => !disposed && !document.isClosed);
@@ -396,7 +397,36 @@ export function createNativeTerrainTextEditorProvider(
           await initialize;
         } else if (value.type === "reload-assets") {
           await postAssets();
+        } else if (value.type === "nudge-placement" && "instanceId" in value && typeof value.instanceId === "string"
+          && "dx" in value && typeof value.dx === "number" && "dy" in value && typeof value.dy === "number"
+          && Math.abs(value.dx) + Math.abs(value.dy) === 1 && Number.isInteger(value.dx) && Number.isInteger(value.dy)) {
+          const { instanceId, dx, dy } = value;
+          const text = document.getText();
+          const parsed = readScene(text);
+          if (!parsed.ok) { sendStatus(target, "The scene is invalid; repair it before moving a placement."); return; }
+          const placement = parsed.scene.placedPacks?.find((entry) => entry.instanceId === instanceId);
+          if (placement === undefined) { sendStatus(target, "The selected placement is no longer in the scene."); return; }
+          const moved = moveScenePackPlacement(parsed.scene, instanceId, { x: placement.x + dx, y: placement.y + dy });
+          if (moved === null) return;
+          const result = setScenePackPlacements(text, moved.placedPacks ?? []);
+          if (!result.ok) { sendStatus(target, result.problems.map(({ message }) => message).join("; ")); return; }
+          if (await applyNativeTextEdit(document, text, result.text) === "refused") sendStatus(target, "VS Code could not move the placement.");
+        } else if (value.type === "placement-floor" && "instanceId" in value && typeof value.instanceId === "string"
+          && "floor" in value && typeof value.floor === "string") {
+          const text = document.getText();
+          const parsed = readScene(text);
+          if (!parsed.ok) { sendStatus(target, "The scene is invalid; repair it before moving a placement."); return; }
+          if (!parsed.scene.floors.some((entry) => entry.id === value.floor)) { sendStatus(target, "The selected floor is no longer in the scene."); return; }
+          const moved = moveScenePackPlacement(parsed.scene, value.instanceId, { floor: value.floor });
+          if (moved === null) { sendStatus(target, "The selected placement is no longer in the scene."); return; }
+          const result = setScenePackPlacements(text, moved.placedPacks ?? []);
+          if (!result.ok) { sendStatus(target, result.problems.map(({ message }) => message).join("; ")); return; }
+          if (await applyNativeTextEdit(document, text, result.text) === "refused") sendStatus(target, "VS Code could not move the placement.");
         } else if (value.type === "edit" && "terrain" in value) {
+          if (!("revision" in value) || value.revision !== document.version) {
+            sendStatus(target, "The scene changed before this edit was applied. Try again.");
+            return;
+          }
           const currentText = document.getText();
           const result = applyTerrainSceneEdit(currentText, {
             terrain: value.terrain as Pick<Scene, "terrainRegions" | "tileOverrides">,
@@ -453,6 +483,18 @@ export function createNativeTerrainTextEditorProvider(
             await playVscodeTerrainScene(document, runForProject, (message) => sendStatus(target, message));
           } catch (error) { sendStatus(target, `Play failed: ${String(error)}`); }
         }
+      };
+      panel.webview.onDidReceiveMessage((value: unknown) => {
+        if (typeof value !== "object" || value === null || !("type" in value)
+          || !["nudge-placement", "placement-floor", "edit", "save", "play"].includes(String(value.type))) {
+          return receiveMessage(value);
+        }
+        const key = document.uri.toString();
+        const task = (sceneWrites.get(key) ?? Promise.resolve()).then(() => receiveMessage(value))
+          .catch((error: unknown) => { sendStatus(target, `Could not apply scene action: ${String(error)}`); });
+        sceneWrites.set(key, task);
+        void task.then(() => { if (sceneWrites.get(key) === task) sceneWrites.delete(key); });
+        return task;
       });
       void postAssets();
       panel.onDidDispose(() => {

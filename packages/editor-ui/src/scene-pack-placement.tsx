@@ -1,4 +1,4 @@
-import { copyScenePackPlacement, defineCommands, findTerrainScenePack, moveScenePackPlacement, placeScenePackAsset, removeScenePackPlacement, scenePackPlacementMissing, type Scene, type TerrainScenePack } from "@tk-reawakened/editor-model";
+import { copyScenePackPlacement, defineCommands, findTerrainScenePack, placeScenePackAsset, removeScenePackPlacement, scenePackPlacementMissing, type Scene, type TerrainScenePack } from "@tk-reawakened/editor-model";
 import { useState } from "preact/hooks";
 import { CommandButton, CommandScope, useEditorCommands } from "./command-scope.tsx";
 import { shownName } from "./named-label.tsx";
@@ -20,6 +20,7 @@ export interface ScenePackPlacementEditorProps {
   readonly onPackChange: (path: string) => void;
   readonly onAssetChange: (asset: string) => void;
   readonly onChange: (scene: Scene) => void;
+  readonly onApplyFloor: (instanceId: string, floor: string) => void;
   readonly disabled?: boolean;
   readonly onOpenAsset?: (path: string) => void;
 }
@@ -41,10 +42,10 @@ interface ScenePackCommandContext {
 const SCENE_PACK_COMMANDS = defineCommands<ScenePackCommandContext>([
   { id: "scenePack.openSource", label: "Open pack source", description: "Open the chosen pack's own file in its editor. Nothing in the scene changes.", category: "Go",
     enabled: (context) => context.canOpenPack ? true : "Choose a pack first, or this host cannot open assets.", run: (context) => context.openPack() },
-  { id: "scenePack.place", label: "Place asset", description: "Place the chosen pack asset on this floor at the entered position. This is one scene edit and is not saved yet.", category: "Edit",
-    enabled: (context) => context.canPlace ? true : "Choose a compatible pack asset and a known floor, and enter whole-number X and Y.", run: (context) => context.place() },
-  { id: "scenePack.move", label: "Apply placement", description: "Move the selected placement to the edited floor and position. This is one scene edit and is not saved yet.", category: "Edit",
-    enabled: (context) => context.canMove ? true : "Select a placement and change its floor or position first.", run: (context) => context.move() },
+  { id: "scenePack.place", label: "Place asset", description: "Place the chosen pack asset on this floor at the selected placement's position, or at 0, 0. Use the scene grid to position it. This is one unsaved scene edit.", category: "Edit",
+    enabled: (context) => context.canPlace ? true : "Choose a compatible pack asset and a known floor.", run: (context) => context.place() },
+  { id: "scenePack.move", label: "Apply placement", description: "Move the selected placement to the chosen floor. This is one unsaved scene edit.", category: "Edit",
+    enabled: (context) => context.canMove ? true : "Select a placement and change its floor first.", run: (context) => context.move() },
   { id: "scenePack.copy", label: "Copy placement", description: "Make a copy of the selected placement under a fresh instance id. One scene edit, unsaved.", category: "Edit",
     enabled: (context) => context.hasSelection ? true : "Select a placement first.", run: (context) => context.copy() },
   { id: "scenePack.remove", label: "Delete placement", description: "Remove the selected placement from this scene. Its generated image stays with the scene's build history. One scene edit, unsaved.", category: "Edit",
@@ -61,7 +62,7 @@ const wholeNumber = (text: string): number | null => {
 type PlacementFields = { readonly floor: string; readonly x: string; readonly y: string };
 
 export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
-  const { scene, packs, activeFloor, placementId, onSelect, packPath, assetId, onPackChange, onAssetChange, onChange, disabled = false, onOpenAsset } = props;
+  const { scene, packs, activeFloor, placementId, onSelect, packPath, assetId, onPackChange, onAssetChange, onChange, onApplyFloor, disabled = false, onOpenAsset } = props;
   const placements = scene.placedPacks ?? [];
   const selected = placements.find((placement) => placement.instanceId === placementId);
   const chosenPack = packs.find((pack) => pack.path === packPath);
@@ -75,7 +76,7 @@ export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
   // Select/copy starts a new draft immediately. An effect after render could otherwise overwrite
   // the first keystroke while the new selection is already visible.
   const fields = draft !== null && draft.source.instanceId === source.instanceId && draft.source.floor === source.floor
-    && draft.source.x === source.x && draft.source.y === source.y ? draft.fields : source;
+    ? { ...source, floor: draft.fields.floor } : source;
   const { floor, x, y } = fields;
   const setField = (field: keyof PlacementFields, value: string) => setDraft({ source, fields: { ...fields, [field]: value } });
 
@@ -109,10 +110,8 @@ export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
     },
     move: () => {
       if (selected === undefined || point.x === null || point.y === null) return;
-      const moved = moveScenePackPlacement(scene, selected.instanceId, { floor, x: point.x, y: point.y });
-      if (moved === null) { setMessage(`Placement ${selected.instanceId} is no longer in the scene.`); return; }
-      onChange(moved);
-      setMessage(`Moved ${selected.instanceId} to ${floor} at ${point.x}, ${point.y}.`);
+      onApplyFloor(selected.instanceId, floor);
+      setMessage(`Moving ${selected.instanceId} to ${floor}.`);
     },
     copy: () => {
       if (selected === undefined) return;
@@ -150,8 +149,7 @@ export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
     <label>Placement floor <select data-tkr-placement-floor="true" aria-label="Placement floor" value={floor} disabled={disabled} onChange={(event) => setField("floor", event.currentTarget.value)}>
       {scene.floors.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}
     </select></label>
-    <label>Placement X <input data-tkr-placement-x="true" aria-label="Placement X" type="number" step="1" value={x} disabled={disabled} onInput={(event) => setField("x", event.currentTarget.value)} /></label>
-    <label>Placement Y <input data-tkr-placement-y="true" aria-label="Placement Y" type="number" step="1" value={y} disabled={disabled} onInput={(event) => setField("y", event.currentTarget.value)} /></label>
+    <p role="status" aria-live="polite">{selected === undefined ? "" : `Position: ${selected.x}, ${selected.y}`}</p>
     <div>
       <CommandButton command="scenePack.place" data-tkr-placement-add="true">Place asset</CommandButton>
       <CommandButton command="scenePack.move" data-tkr-placement-move="true">Apply placement</CommandButton>
