@@ -25,6 +25,7 @@ export interface TerrainSceneViewProps {
   readonly onCurateTileset: ((path: string) => void) | null;
   readonly onChange: (scene: Scene) => void;
   readonly onMovePlacement: (instanceId: string, dx: number, dy: number) => void;
+  readonly onApplyPlacementFloor: (instanceId: string, floor: string) => void;
   readonly onSave?: () => void;
   readonly onPreview?: () => Promise<BoardPicture>;
   readonly onRun?: () => void;
@@ -107,7 +108,7 @@ const NATIVE_BRUSH_COMMANDS = defineCommands<NativeBrushCommandContext>([
     enabled: (context) => context.canCurate || "Choose an inventoried native tileset and ensure the host curator is available", run: (context) => context.curate() },
 ]);
 
-export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, nativeBrushes, curationPort, onCurateTileset, onChange, onMovePlacement, onSave, onPreview, onRun, disabled = false, elements: elementPort, onOpenLinked }: TerrainSceneViewProps) {
+export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, nativeBrushes, curationPort, onCurateTileset, onChange, onMovePlacement, onApplyPlacementFloor, onSave, onPreview, onRun, disabled = false, elements: elementPort, onOpenLinked }: TerrainSceneViewProps) {
   const snapshot = useDocumentSnapshot(assets);
   const { tilesets, assetTiles, packs, problems = [] } = snapshot;
   const compatiblePacks = packs.filter((entry) => entry.external !== true && entry.projection === scene.projection);
@@ -551,6 +552,7 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
       onPackChange={choosePack}
       onAssetChange={setPackAsset}
       onChange={onChange}
+      onApplyFloor={onApplyPlacementFloor}
       disabled={disabled}
       {...(onOpenAsset === undefined ? {} : { onOpenAsset })}
     />

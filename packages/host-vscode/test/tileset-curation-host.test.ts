@@ -22,7 +22,7 @@ const emptyTileset = Uint8Array.of(20, 0, 0, 0, 6, 0);
 
 // Drive the actual VS Code receivers. Only VS Code APIs are substituted; checkpoints and drafts use real project files.
 const fakeVscode = `
-export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], choiceIndex: 0, pathChoiceIndex: 0, apply: null };
+export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null };
 const disposable = { dispose() {} };
 const event = () => {
   state.listeners += 1;
@@ -52,6 +52,7 @@ export const workspace = {
   get workspaceFolders() { return state.open ? [folder] : []; },
   textDocuments: [],
   applyEdit: async (edit) => state.apply(edit),
+  save: async (uri) => state.save(uri),
   onDidChangeTextDocument: event,
   onDidChangeWorkspaceFolders: event,
   onWillSaveTextDocument: event,
@@ -129,7 +130,7 @@ const [{ createNativeTerrainTextEditorProvider }, { openVscodeTilesetCurationPan
   import(fakeUrl) as Promise<{
     readonly Uri: new (path: string) => vscode.Uri;
     readonly createPanel: () => TestPanel;
-    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null };
+    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
   }>,
 ]).finally(() => hooks.deregister());
 
@@ -443,9 +444,10 @@ test("rapid placement nudges apply in order against the current VS Code document
     () => createBrowserSession(), gamePort,
   );
   const panel = fake.createPanel();
-  let text = `${sceneText}\nplacedPacks:\n  - {instanceId: lamp, pack: Packs/a.tkrpack, asset: lamp, floor: ground, x: 0, y: 0}\n`;
+  let text = `${sceneText.replace("floors: [{id: ground, tiles: [[1, 0]]}]", "floors: [{id: ground, tiles: [[1, 0]]}, {id: upper}]")}\nplacedPacks:\n  - {instanceId: lamp, pack: Packs/a.tkrpack, asset: lamp, floor: ground, x: 0, y: 0}\n`;
+  let version = 1;
   const document = {
-    uri: new fake.Uri("/project/Boards/A.tkrscn"), version: 1, isDirty: false, isClosed: false,
+    uri: new fake.Uri("/project/Boards/A.tkrscn"), get version() { return version; }, isDirty: true, isClosed: false,
     getText: () => text, positionAt: (offset: number) => offset,
   } as unknown as vscode.TextDocument;
   const started = Promise.withResolvers<void>();
@@ -455,21 +457,31 @@ test("rapid placement nudges apply in order against the current VS Code document
     count += 1;
     if (count === 1) { started.resolve(); await release.promise; }
     text = text.slice(0, change.range.start) + change.text + text.slice(change.range.end);
+    version += 1;
     return true;
   };
+  let savedText = "";
+  fake.state.save = async () => { savedText = text; return undefined; };
   try {
     await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
     const first = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
     await started.promise;
     const second = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 0, dy: 1 });
+    const floor = panel.receive({ type: "placement-floor", instanceId: "lamp", floor: "upper" });
+    const save = panel.receive({ type: "save" });
     release.resolve();
-    await Promise.all([first, second]);
+    await Promise.all([first, second, floor, save]);
     const parsed = readScene(text);
     ok(parsed.ok);
-    deepEqual([parsed.scene.placedPacks?.[0]?.x, parsed.scene.placedPacks?.[0]?.y], [1, 1]);
-    equal(count, 2);
+    deepEqual([parsed.scene.placedPacks?.[0]?.x, parsed.scene.placedPacks?.[0]?.y, parsed.scene.placedPacks?.[0]?.floor], [1, 1, "upper"]);
+    equal(savedText, text, "Save sees both nudges and the floor edit");
+    equal(count, 3);
+    await panel.receive({ type: "edit", revision: 1, terrain: {}, placements: [] });
+    equal(count, 3, "a stale whole-scene edit cannot erase the placement");
+    equal(text, savedText);
   } finally {
     fake.state.apply = null;
+    fake.state.save = null;
     panel.dispose();
     for (const subscription of context.subscriptions) subscription.dispose();
     workspace.dispose();

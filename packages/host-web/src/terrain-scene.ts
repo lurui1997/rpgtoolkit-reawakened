@@ -215,6 +215,25 @@ export function mountWebTerrainScene(container: HTMLElement, project: WebProject
         if (!owners.has(path) && preparedBrush?.preparation.brush.sourcePath !== path) { report(`${path} is not a native tile, pack or prepared artwork source in this project.`); return; }
         void openSource(path).then((message) => { if (message !== null) report(message); }).catch((error: unknown) => report(String(error)));
       } }),
+      onApplyPlacementFloor: (instanceId, floor) => {
+        const scene = document.getSnapshot().scene;
+        if (!scene.floors.some((entry) => entry.id === floor)) { report("The selected floor is no longer in the scene."); return; }
+        const moved = moveScenePackPlacement(scene, instanceId, { floor });
+        if (moved === null) { report("The selected placement is no longer in the scene."); return; }
+        const result = document.apply({
+          type: "edit-scene-terrain",
+          terrain: {
+            ...(scene.terrainRegions === undefined ? {} : { terrainRegions: scene.terrainRegions }),
+            ...(scene.tileOverrides === undefined ? {} : { tileOverrides: scene.tileOverrides }),
+          },
+          placements: moved.placedPacks ?? [],
+        });
+        if (!result.ok) report(result.rejection.message);
+        else {
+          project.services.document.edited({ document: document.identity.key, editId: result.editId, label: "Move placement to floor" });
+          report("");
+        }
+      },
       onMovePlacement: (instanceId, dx, dy) => {
         const scene = document.getSnapshot().scene;
         const placement = scene.placedPacks?.find((entry) => entry.instanceId === instanceId);

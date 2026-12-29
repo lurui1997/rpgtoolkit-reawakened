@@ -199,8 +199,10 @@ function mount(): void {
     onRefreshAssets: () => api.postMessage({ type: "reload-assets" }),
     onOpenAsset: (path: string) => api.postMessage({ type: "open-owner", path }),
     onMovePlacement: (instanceId, dx, dy) => api.postMessage({ type: "nudge-placement", instanceId, dx, dy }),
+    onApplyPlacementFloor: (instanceId, floor) => api.postMessage({ type: "placement-floor", instanceId, floor }),
     onChange: (scene) => api.postMessage({
       type: "edit",
+      revision,
       terrain: { terrainRegions: scene.terrainRegions, tileOverrides: scene.tileOverrides },
       placements: scene.placedPacks ?? [],
     }),

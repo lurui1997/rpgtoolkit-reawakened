@@ -40,6 +40,11 @@ async function show(problem: string | null = null, withPort = true, delayed = fa
       document: { getSnapshot: () => ({ scene: current }), subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); } },
       assets: createTerrainSceneAssets({ tilesets: [], assetTiles: [], packs: [] }).source,
       onChange: (next: Scene) => { calls.changed.push(next); current = next; for (const listener of listeners) listener(); },
+      onApplyPlacementFloor: (id: string, floor: string) => {
+        current = moveScenePackPlacement(current, id, { floor })!;
+        calls.changed.push(current);
+        for (const listener of listeners) listener();
+      },
       onMovePlacement: (id: string, dx: number, dy: number) => {
         calls.nudges.push([id, dx, dy]);
         if (delayed) return;
