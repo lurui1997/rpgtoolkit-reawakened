@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { applyNativeRegionBrushStamp, applyTerrainSceneEdit, createSceneBuildOwnership, createSceneBuildOwnershipStorage, loadTerrainSceneProjectInventory, prepareNativeRegionBrush, prepareTerrainSceneProject, previewTerrainSceneProject, readScene, reviewTerrainSceneConflicts, terrainSceneAssets, writePreparedTerrainSceneProject, type BoardPicture, type CurationOwner, type DocumentHistoryStore, type Scene, type TerrainSceneConflictDialogs, type NativeRegionBrushPreparation, type TerrainSceneProjectInventory, type TilesetCurationPort } from "@tk-reawakened/editor-model";
+import { applyNativeRegionBrushStamp, applyTerrainSceneEdit, createSceneBuildOwnership, createSceneBuildOwnershipStorage, loadTerrainSceneProjectInventory, moveScenePackPlacement, prepareNativeRegionBrush, prepareTerrainSceneProject, previewTerrainSceneProject, readScene, reviewTerrainSceneConflicts, setScenePackPlacements, terrainSceneAssets, writePreparedTerrainSceneProject, type BoardPicture, type CurationOwner, type DocumentHistoryStore, type Scene, type TerrainSceneConflictDialogs, type NativeRegionBrushPreparation, type TerrainSceneProjectInventory, type TilesetCurationPort } from "@tk-reawakened/editor-model";
 import { platformError, platformOk, type PlatformResult, type RunService } from "@tk-reawakened/platform-services";
 import { createBrowserSession, type BrowserSession } from "@tk-reawakened/editor-ui/browser-session";
 import type { NativeRegionBrushSelection, NativeRegionBrushStampRequest } from "@tk-reawakened/editor-ui";
@@ -53,6 +53,7 @@ export function createNativeTerrainTextEditorProvider(
   curationPortForOwner: (folder: vscode.WorkspaceFolder, owner: CurationOwner) => TilesetCurationPort,
 ): vscode.CustomTextEditorProvider {
   const panels = new Map<string, Set<Panel>>();
+  const placementMoves = new Map<string, Promise<void>>();
   /** Each open scene's asset re-read, called when a tileset document changes; a scene's own edits are not asset changes. */
   const assetReloads = new Set<() => Promise<void>>();
   /** A debounced read must not beat a save: saving is when the new bytes reach disk, so a save reads at once. */
@@ -396,6 +397,27 @@ export function createNativeTerrainTextEditorProvider(
           await initialize;
         } else if (value.type === "reload-assets") {
           await postAssets();
+        } else if (value.type === "nudge-placement" && "instanceId" in value && typeof value.instanceId === "string"
+          && "dx" in value && typeof value.dx === "number" && "dy" in value && typeof value.dy === "number"
+          && Math.abs(value.dx) + Math.abs(value.dy) === 1 && Number.isInteger(value.dx) && Number.isInteger(value.dy)) {
+          const { instanceId, dx, dy } = value;
+          const key = document.uri.toString();
+          const task = (placementMoves.get(key) ?? Promise.resolve()).then(async () => {
+            if (disposed || document.isClosed) return;
+            const text = document.getText();
+            const parsed = readScene(text);
+            if (!parsed.ok) { sendStatus(target, "The scene is invalid; repair it before moving a placement."); return; }
+            const placement = parsed.scene.placedPacks?.find((entry) => entry.instanceId === instanceId);
+            if (placement === undefined) { sendStatus(target, "The selected placement is no longer in the scene."); return; }
+            const moved = moveScenePackPlacement(parsed.scene, instanceId, { x: placement.x + dx, y: placement.y + dy });
+            if (moved === null) return;
+            const result = setScenePackPlacements(text, moved.placedPacks ?? []);
+            if (!result.ok) { sendStatus(target, result.problems.map(({ message }) => message).join("; ")); return; }
+            if (await applyNativeTextEdit(document, text, result.text) === "refused") sendStatus(target, "VS Code could not move the placement.");
+          }).catch((error: unknown) => { sendStatus(target, `Could not move placement: ${String(error)}`); });
+          placementMoves.set(key, task);
+          void task.then(() => { if (placementMoves.get(key) === task) placementMoves.delete(key); });
+          await task;
         } else if (value.type === "edit" && "terrain" in value) {
           const currentText = document.getText();
           const result = applyTerrainSceneEdit(currentText, {

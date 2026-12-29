@@ -198,6 +198,7 @@ function mount(): void {
     } satisfies NativeSceneBrushPort : null,
     onRefreshAssets: () => api.postMessage({ type: "reload-assets" }),
     onOpenAsset: (path: string) => api.postMessage({ type: "open-owner", path }),
+    onMovePlacement: (instanceId, dx, dy) => api.postMessage({ type: "nudge-placement", instanceId, dx, dy }),
     onChange: (scene) => api.postMessage({
       type: "edit",
       terrain: { terrainRegions: scene.terrainRegions, tileOverrides: scene.tileOverrides },

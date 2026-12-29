@@ -75,7 +75,7 @@ export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
   // Select/copy starts a new draft immediately. An effect after render could otherwise overwrite
   // the first keystroke while the new selection is already visible.
   const fields = draft !== null && draft.source.instanceId === source.instanceId && draft.source.floor === source.floor
-    && draft.source.x === source.x && draft.source.y === source.y ? draft.fields : source;
+    ? { ...source, floor: draft.fields.floor } : source;
   const { floor, x, y } = fields;
   const setField = (field: keyof PlacementFields, value: string) => setDraft({ source, fields: { ...fields, [field]: value } });
 
@@ -150,7 +150,7 @@ export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
     <label>Placement floor <select data-tkr-placement-floor="true" aria-label="Placement floor" value={floor} disabled={disabled} onChange={(event) => setField("floor", event.currentTarget.value)}>
       {scene.floors.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}
     </select></label>
-    {selected !== undefined && <p>Position: {selected.x}, {selected.y}</p>}
+    <p role="status" aria-live="polite">{selected === undefined ? "" : `Position: ${selected.x}, ${selected.y}`}</p>
     <div>
       <CommandButton command="scenePack.place" data-tkr-placement-add="true">Place asset</CommandButton>
       <CommandButton command="scenePack.move" data-tkr-placement-move="true">Apply placement</CommandButton>

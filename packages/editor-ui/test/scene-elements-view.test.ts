@@ -3,7 +3,7 @@
 import { after, afterEach, before, test } from "node:test";
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { Presentation, Scene, SceneElementHandle } from "@tk-reawakened/editor-model";
+import { moveScenePackPlacement, type Presentation, type Scene, type SceneElementHandle } from "@tk-reawakened/editor-model";
 import { createTerrainSceneAssets } from "../src/terrain-assets.ts";
 
 let mountTerrainScene: typeof import("@tk-reawakened/editor-ui").mountTerrainScene;
@@ -20,19 +20,19 @@ after(() => GlobalRegistrator.unregister());
 afterEach(async () => { await act(() => { unmount?.(); unmount = null; }); document.body.replaceChildren(); });
 
 const scene = {
-  contract: "scene", version: "1.0.0-pre.3", projection: "2d", size: { width: 2, height: 1 }, floors: [{ id: "ground" }],
+  contract: "scene", version: "1.0.0-pre.3", projection: "2d", size: { width: 2, height: 1 }, floors: [{ id: "ground" }, { id: "upper" }],
   terrainRegions: [{ id: "green", floor: "ground", terrain: { tileset: "Tiles/a.tkrtst", terrain: "grass" }, coverage: { shape: "tile-grid", spans: [[0, 0, 1]] }, presentation: { friendlyName: "Village green" } }],
   triggers: [{ id: "trigger-1", floor: "ground", program: "talk.prg", presentation: { friendlyName: "Greeting", description: "The old man says hello." } }],
   items: [{ floor: "ground", item: "chest.itm", x: 64, y: 32 }],
   placedPacks: [{ instanceId: "lamp-1", pack: "Packs/a.tkrpack", asset: "lantern", floor: "ground", x: 0, y: 0, presentation: { friendlyName: "Porch lamp" } }],
 } as unknown as Scene;
 
-interface Calls { named: [SceneElementHandle, Presentation][]; opened: string[]; changed: Scene[] }
+interface Calls { named: [SceneElementHandle, Presentation][]; opened: string[]; changed: Scene[]; nudges: [string, number, number][] }
 
-async function show(problem: string | null = null, withPort = true): Promise<{ el: HTMLElement; calls: Calls; change: (next: Scene) => Promise<void> }> {
+async function show(problem: string | null = null, withPort = true, delayed = false): Promise<{ el: HTMLElement; calls: Calls; change: (next: Scene) => Promise<void> }> {
   const el = document.createElement("div");
   document.body.append(el);
-  const calls: Calls = { named: [], opened: [], changed: [] };
+  const calls: Calls = { named: [], opened: [], changed: [], nudges: [] };
   let current = scene;
   const listeners = new Set<() => void>();
   await act(async () => {
@@ -40,6 +40,14 @@ async function show(problem: string | null = null, withPort = true): Promise<{ e
       document: { getSnapshot: () => ({ scene: current }), subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); } },
       assets: createTerrainSceneAssets({ tilesets: [], assetTiles: [], packs: [] }).source,
       onChange: (next: Scene) => { calls.changed.push(next); current = next; for (const listener of listeners) listener(); },
+      onMovePlacement: (id: string, dx: number, dy: number) => {
+        calls.nudges.push([id, dx, dy]);
+        if (delayed) return;
+        const placement = current.placedPacks!.find((entry) => entry.instanceId === id)!;
+        current = moveScenePackPlacement(current, id, { x: placement.x + dx, y: placement.y + dy })!;
+        calls.changed.push(current);
+        for (const listener of listeners) listener();
+      },
       nativeBrushes: null,
       curationPort: null,
       onCurateTileset: null,
@@ -83,6 +91,24 @@ test("default pack placement view hides coordinate inputs and moves the selected
   await act(() => { row(el, "items:0").click(); cell.focus(); });
   await press(cell, "ArrowRight");
   equal(calls.changed.length, 2, "selecting another element must not move the old placement");
+});
+
+test("rapid grid nudges remain relative before the host publishes its next snapshot", async () => {
+  const { el, calls, change } = await show(null, true, true);
+  await act(() => { row(el, "placedPacks:0").click(); });
+  const floor = el.querySelector<HTMLSelectElement>('[data-tkr-placement-floor]')!;
+  await act(() => { floor.value = "upper"; floor.dispatchEvent(new Event("change", { bubbles: true })); });
+  const cell = el.querySelector<HTMLButtonElement>('[data-scene-cell-x="0"]')!;
+  await act(() => { cell.focus(); });
+  await press(cell, "ArrowRight");
+  await press(cell, "ArrowDown");
+  deepEqual(calls.nudges, [["lamp-1", 1, 0], ["lamp-1", 0, 1]]);
+  await change(moveScenePackPlacement(scene, "lamp-1", { x: 1, y: 1 })!);
+  equal(floor.value, "upper", "a coordinate-only change preserves the pending floor");
+  match(el.querySelector('[data-tkr-pack-placements] [role="status"]')!.textContent!, /Position: 1, 1/);
+  await act(() => { el.querySelector<HTMLButtonElement>('[data-tkr-placement-move]')!.click(); });
+  const applied = calls.changed.at(-1)?.placedPacks?.[0];
+  deepEqual(applied === undefined ? null : [applied.floor, applied.x, applied.y], ["upper", 1, 1]);
 });
 
 test("the list shows friendly names over what they stand for, by placements, regions and interactions", async () => {

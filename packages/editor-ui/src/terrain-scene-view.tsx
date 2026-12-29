@@ -1,7 +1,7 @@
-import { defineCommands, findTerrainScenePack, moveScenePackPlacement, placeScenePackAsset, placementPointForCell, sceneElements, type BoardPicture, type Scene, type SceneElement, type SceneTerrainCellTile, type TilesetCurationPort } from "@tk-reawakened/editor-model";
+import { defineCommands, findTerrainScenePack, placeScenePackAsset, placementPointForCell, sceneElements, type BoardPicture, type Scene, type SceneElement, type SceneTerrainCellTile, type TilesetCurationPort } from "@tk-reawakened/editor-model";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { beginBrowserSelectionIntent, type BrowserSelectionIntent } from "./brush.ts";
-import { CommandButton, CommandScope, useEditorCommands } from "./command-scope.tsx";
+import { CommandButton, CommandScope, dispatchCommandKeys, useEditorCommands } from "./command-scope.tsx";
 import { shownName } from "./named-label.tsx";
 import { selectionKey, useSceneElements, type SceneElementKey, type SceneElementPort } from "./scene-elements.tsx";
 import { ScenePackPlacementEditor } from "./scene-pack-placement.tsx";
@@ -24,6 +24,7 @@ export interface TerrainSceneViewProps {
   readonly curationPort: TilesetCurationPort | null;
   readonly onCurateTileset: ((path: string) => void) | null;
   readonly onChange: (scene: Scene) => void;
+  readonly onMovePlacement: (instanceId: string, dx: number, dy: number) => void;
   readonly onSave?: () => void;
   readonly onPreview?: () => Promise<BoardPicture>;
   readonly onRun?: () => void;
@@ -80,10 +81,10 @@ interface NativeBrushCommandContext {
   readonly stamp: () => void;
 }
 const NATIVE_BRUSH_COMMANDS = defineCommands<NativeBrushCommandContext>([
-  { id: "terrain.movePlacementLeft", label: "Move placement left", description: "Move the selected pack placement one pixel left.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(-1, 0) },
-  { id: "terrain.movePlacementRight", label: "Move placement right", description: "Move the selected pack placement one pixel right.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(1, 0) },
-  { id: "terrain.movePlacementUp", label: "Move placement up", description: "Move the selected pack placement one pixel up.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(0, -1) },
-  { id: "terrain.movePlacementDown", label: "Move placement down", description: "Move the selected pack placement one pixel down.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(0, 1) },
+  { id: "terrain.movePlacementLeft", label: "Move placement left", keys: "ArrowLeft", description: "Move the selected pack placement one pixel left.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(-1, 0) },
+  { id: "terrain.movePlacementRight", label: "Move placement right", keys: "ArrowRight", description: "Move the selected pack placement one pixel right.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(1, 0) },
+  { id: "terrain.movePlacementUp", label: "Move placement up", keys: "ArrowUp", description: "Move the selected pack placement one pixel up.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(0, -1) },
+  { id: "terrain.movePlacementDown", label: "Move placement down", keys: "ArrowDown", description: "Move the selected pack placement one pixel down.", category: "Edit", enabled: (context) => context.canMovePlacement || "Select a pack placement first.", run: (context) => context.movePlacement(0, 1) },
   { id: "terrain.nativeBrushSelect", label: "Select native region brush", description: "Prepare the saved project tileset as a region brush; selection does not stamp cells.", category: "View",
     enabled: (context) => context.canSelect || "Choose a saved native tileset first", run: (context) => context.select() },
   { id: "terrain.nativeBrushOpen", label: "Open native brush artwork", description: "Open the artwork source associated with the prepared native region brush.", category: "View",
@@ -106,7 +107,7 @@ const NATIVE_BRUSH_COMMANDS = defineCommands<NativeBrushCommandContext>([
     enabled: (context) => context.canCurate || "Choose an inventoried native tileset and ensure the host curator is available", run: (context) => context.curate() },
 ]);
 
-export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, nativeBrushes, curationPort, onCurateTileset, onChange, onSave, onPreview, onRun, disabled = false, elements: elementPort, onOpenLinked }: TerrainSceneViewProps) {
+export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, nativeBrushes, curationPort, onCurateTileset, onChange, onMovePlacement, onSave, onPreview, onRun, disabled = false, elements: elementPort, onOpenLinked }: TerrainSceneViewProps) {
   const snapshot = useDocumentSnapshot(assets);
   const { tilesets, assetTiles, packs, problems = [] } = snapshot;
   const compatiblePacks = packs.filter((entry) => entry.external !== true && entry.projection === scene.projection);
@@ -319,12 +320,7 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
     refresh: () => onRefreshAssets?.(),
     openTile: () => { const tile = choice?.tile; if (tile !== undefined && "tile" in tile) onOpenAsset?.(tile.tile); },
     canMovePlacement: !disabled && (scene.placedPacks ?? []).some((placement) => placement.instanceId === placementId),
-    movePlacement: (dx: number, dy: number) => {
-      const placement = (scene.placedPacks ?? []).find((entry) => entry.instanceId === placementId);
-      if (placement === undefined) return;
-      const moved = moveScenePackPlacement(scene, placement.instanceId, { floor: placement.floor, x: placement.x + dx, y: placement.y + dy });
-      if (moved !== null) onChange(moved);
-    },
+    movePlacement: (dx: number, dy: number) => onMovePlacement(placementId, dx, dy),
     curate: () => { if (curationPort !== null && onCurateTileset !== undefined && onCurateTileset !== null && nativeCandidates.some((entry) => entry.path === curationCandidatePath)) { onCurateTileset(curationCandidatePath); setCuratingPath(curationCandidatePath); } },
     select: () => {
       const candidate = nativeCandidates.find((entry) => entry.path === nativeBrushPath);
@@ -447,7 +443,8 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
     }
   };
 
-  return <CommandScope as="section" class="tkr-board-properties" aria-label="Scene terrain editor" data-tkr-editor="Scene terrain" commands={nativeCommands}>
+  return <CommandScope as="section" class="tkr-board-properties" aria-label="Scene terrain editor" data-tkr-editor="Scene terrain" commands={nativeCommands}
+    onKeyDown={(event) => event.key.startsWith("Arrow") ? false : undefined}>
     <CommandScope commands={elementView.commands} class="tkr-scene-element-scope">
     <h2>Scene terrain</h2>
     <div>
@@ -562,12 +559,7 @@ export function TerrainSceneView({ scene, assets, onRefreshAssets, onOpenAsset, 
       : (tool === "native-brush" ? `Stamp anchor: ${anchor[0]}, ${anchor[1]}.` : `First corner: ${anchor[0]}, ${anchor[1]}. Choose the opposite corner.`)}</p>
     <p>With a pack placement selected, focus a scene cell and use the arrow keys to move it one pixel.</p>
     <div class="tkr-terrain-grid">
-      <table ref={nativeGrid} role="grid" aria-label="Scene cells" onKeyDown={(event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
-        const command = event.key === "ArrowLeft" ? "terrain.movePlacementLeft" : event.key === "ArrowRight" ? "terrain.movePlacementRight"
-          : event.key === "ArrowUp" ? "terrain.movePlacementUp" : event.key === "ArrowDown" ? "terrain.movePlacementDown" : null;
-        if (command !== null && nativeCommands.execute(command)) event.preventDefault();
-      }}><tbody>
+      <table ref={nativeGrid} role="grid" aria-label="Scene cells" onKeyDown={(event) => { dispatchCommandKeys(nativeCommands, event); }}><tbody>
         {Array.from({ length: height }, (_, y) => <tr key={y}>
           {Array.from({ length: width }, (_, x) => {
             const owner = [...regions].reverse().find((region) => region.floor === activeFloor && contains(region, x, y));
