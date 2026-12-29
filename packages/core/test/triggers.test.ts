@@ -18,7 +18,7 @@ import { placeSelectedPlayer } from "../src/sprites/runtime.ts";
 import type { EffectRecord } from "../src/script/effects.ts";
 import type { WorldBoard, WorldItem, WorldProgram } from "../src/world/model.ts";
 
-import { applyInputEvent, createInputSection } from "../src/input/input.ts";
+import { applyInputEvent, createInputSection, pruneClaimed } from "../src/input/input.ts";
 import { routePointerUpActivations, runInputPhase } from "../src/input/registration.ts";
 const ref = (text: string) => ({ kind: "inline" as const, text, ir: "1", dialect: "tk3" as const });
 const rectangle = (left: number, top: number, right: number, bottom: number) => [
@@ -273,6 +273,42 @@ test("a UI-claimed held confirmation cannot leak through the deferred boot poll"
       applyUiEffect(state, "uiActivated", [7]);
     }
     equal(runTriggersPhase(state, { programRef: (name) => ref(name) }).some((event) => event.key === "item:0"), !claimed);
+  }
+});
+
+test("a UI-claimed key does not suppress a separately held boot activation", () => {
+  for (const heldSpace of [false, true]) {
+    const world = board([], [item(0, 16, 0, 1)]);
+    const state = stateWith(world, [itemActor(world, world.items![0]!, 0)]);
+    state.input = createInputSection({ bindings: { keys: { Space: " ", Escape: "ENTER" } } });
+    state.triggers.lastKeySeq = -1;
+    if (heldSpace) {
+      applyInputEvent(state.input, { kind: "key", name: " ", code: "Space", char: " ", down: true });
+      pruneClaimed(state.input, state.input.keys.map((entry) => entry.seq));
+    }
+    applyInputEvent(state.input, { kind: "key", name: "Escape", code: "Escape", char: null, down: true });
+    const sequence = state.input.keys[0]?.seq;
+    if (sequence === undefined) throw new Error("expected key sequence");
+    state.ui.surfaceCancelled = true;
+    state.ui.surfaceCancelledOwner = 7;
+    state.ui.surfaceCancelledSeq = sequence;
+    applyUiEffect(state, "uiCancelled", [7]);
+    equal(runTriggersPhase(state, { programRef: (name) => ref(name) }).some((event) => event.key === "item:0"), heldSpace);
+  }
+});
+
+test("a second semantic source keeps a claimed boot confirmation held", () => {
+  for (const secondSource of [false, true]) {
+    const world = board([], [item(0, 16, 0, 1)]);
+    const state = stateWith(world, [itemActor(world, world.items![0]!, 0)]);
+    state.triggers.lastKeySeq = -1;
+    applyInputEvent(state.input, { kind: "action", action: "confirm", source: "first", down: true, modalId: null });
+    const sequence = state.input.keys[0]?.seq;
+    if (sequence === undefined) throw new Error("expected key sequence");
+    if (secondSource) applyInputEvent(state.input, { kind: "action", action: "confirm", source: "second", down: true, modalId: null });
+    state.ui.surfaceActivated = { owner: 7, surfaceId: "menu", itemId: "close", index: 0, action: null, inputSeq: sequence, cancelled: false };
+    applyUiEffect(state, "uiActivated", [7]);
+    equal(runTriggersPhase(state, { programRef: (name) => ref(name) }).some((event) => event.key === "item:0"), secondSource);
   }
 });
 

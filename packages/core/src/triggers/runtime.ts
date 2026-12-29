@@ -6,6 +6,7 @@ import { findThread, hasLiveBlockingThread, startThread } from "../script/state.
 import { ScriptError } from "../script/errors.ts";
 import { engineEffect } from "../engine/boot.ts";
 import type { GameState } from "../save/state.ts";
+import { hasUnclaimedHeldAction } from "../input/input.ts";
 import { resetUiForProgramStart } from "../save/sections/ui.ts";
 import { killSurface, resetScriptScreen } from "../raster/surfaces.ts";
 import type { Facing, SpriteActor } from "../sprites/model.ts";
@@ -401,10 +402,17 @@ export function runTriggersPhase(state: GameState, options: TriggerPhaseOptions 
   const claims = state.engine.claims ?? [];
   const activationEntries = state.input.keys.filter((entry) => entry.seq > section.lastKeySeq && !claims.includes(entry.seq) && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound));
   const pointerTarget = activationEntries[0]?.target;
-  const claimedActivation = bootPoll && state.input.keys.some((entry) => state.engine.uiClaims?.includes(entry.seq) === true
-    && (entry.action !== "ESC" || entry.resolvedActions.includes("confirm"))
-    && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound));
-  const key = (bootPoll && heldActivation && !claimedActivation) || activationEntries.length > 0;
+  const claimedSources = bootPoll
+    ? new Set(state.input.keys.filter((entry) => state.engine.uiClaims?.includes(entry.seq) === true
+      && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound)).map((entry) => entry.code))
+    : null;
+  const independentHeldActivation = claimedSources === null || claimedSources.size === 0 || ["confirm", "ENTER", " "].some((action) =>
+    hasUnclaimedHeldAction(state.input, action, claimedSources))
+    || (unbound && (((state.input.held.Enter === true || state.input.held.ENTER === true)
+      && !claimedSources.has("Enter") && !claimedSources.has("ENTER"))
+      || ((state.input.held.Space === true || state.input.held[" "] === true)
+        && !claimedSources.has("Space") && !claimedSources.has(" "))));
+  const key = (bootPoll && heldActivation && independentHeldActivation) || activationEntries.length > 0;
   if (bootPoll) section.lastKeySeq = 0;
   if (activationEntries.length > 0) section.lastKeySeq = activationEntries[0]!.seq;
   else for (const entry of state.input.keys) if (entry.seq > section.lastKeySeq) section.lastKeySeq = entry.seq;

@@ -713,13 +713,26 @@ function maskForGamepad(event: Pick<GamepadInput, "axes" | "buttons">): number {
   if (Math.abs(event.axes.y) >= 250) mask |= 1 << (event.axes.y < 0 ? 19 : 20);
   return mask;
 }
-function actionHeldFromPads(state: InputSection, action: string): boolean {
+function actionHeldFromPads(state: InputSection, action: string, excludedSources?: ReadonlySet<string>): boolean {
   const mask = hasCustomBinding(state, action)
     ? (state.actionPadMasks[action] ?? 0)
     : (state.actionPadMasks[action] ?? ENGINE_PAD_MASKS[action] ?? 0);
   if (mask === 0) return false;
-  for (const pad of Object.values(state.gamepads)) if (pad.connected && (pad.mask & mask) !== 0) return true;
+  for (const [device, pad] of Object.entries(state.gamepads)) {
+    if (pad.connected && (pad.mask & mask) !== 0 && !excludedSources?.has(`gamepad:${device}`)) return true;
+  }
   return false;
+}
+
+/** Whether a held action has a source other than the input sequences a UI consumed. */
+export function hasUnclaimedHeldAction(state: InputSection, action: string, excludedSources: ReadonlySet<string>): boolean {
+  for (const [control, held] of Object.entries(state.keyboardActionSources[action] ?? {})) {
+    if (held && !excludedSources.has(control.startsWith("key:") ? control.slice(4) : control)) return true;
+  }
+  for (const [source, held] of Object.entries(state.semanticActionSources[action] ?? {})) {
+    if (held && !excludedSources.has(source)) return true;
+  }
+  return actionHeldFromPads(state, action, excludedSources);
 }
 
 function setDirectionOrder(state: InputSection, action: string, pressed: boolean): void {
