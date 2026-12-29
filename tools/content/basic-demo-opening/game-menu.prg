@@ -504,9 +504,9 @@ method phoneQuests(page, box)
     }
     else
     {
-        phoneText(page, box, "" + quest_main_title$)
+        phoneText(page, box, "" + quest_main_title)
         phoneLine(page, "")
-        phoneText(page, box, "" + quest_main_objective$)
+        phoneText(page, box, "" + quest_main_objective)
     }
     if (demo_herb_quest_stage == 1)
     {
