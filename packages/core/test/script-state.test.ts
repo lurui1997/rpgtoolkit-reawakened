@@ -83,6 +83,19 @@ test("restore refuses a newer instruction version and a missing section", () => 
   equal(errorOf(() => restoreGameState("{ not json")).code, "restore.shape");
 });
 
+test("restore validates UI claim sequences before resuming an open tick", () => {
+  const state = createGameState({ seed: 0 });
+  state.engine.uiClaims = [1, 2];
+  deepEqual(restoreGameState(snapshot(state)).engine.uiClaims, [1, 2]);
+  for (const invalid of ["bad", null, {}, [0], [-1], [1.5], [Number.MAX_SAFE_INTEGER + 1], ["1"]]) {
+    const value = JSON.parse(snapshot(state)) as { engine: { uiClaims: unknown } };
+    value.engine.uiClaims = invalid;
+    const error = errorOf(() => restoreGameState(JSON.stringify(value)));
+    equal(error.code, "restore.shape");
+    ok(error.message.includes("engine.uiClaims"), error.message);
+  }
+});
+
 test("a compiler: 1 snapshot fixture loads its data and restarts its thread", () => {
   const fixturePath = join(
     dirname(fileURLToPath(import.meta.url)),
