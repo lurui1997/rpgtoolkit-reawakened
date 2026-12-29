@@ -84,23 +84,25 @@ export async function proveNativeGeometry(expect: Expect, host: {
   await expect(cell).toHaveAccessibleName(new RegExp(GEOMETRY_TILE));
   await editor.getByLabel("Pack source", { exact: true }).selectOption(GEOMETRY_PACK);
   await editor.getByLabel("Pack asset", { exact: true }).selectOption("arch");
-  await editor.getByLabel("Placement X", { exact: true }).fill("48");
-  await editor.getByLabel("Placement Y", { exact: true }).fill("88");
-  await editor.getByRole("button", { name: "Place asset", exact: true }).click();
+  await editor.getByRole("radio", { name: "Place pack asset", exact: true }).check();
+  const placementCell = editor.getByRole("button", { name: /^Cell 1, 2:/ });
+  await placementCell.click();
+  await expect(editor.getByLabel("Placement X", { exact: true })).toHaveCount(0);
+  await expect(editor.getByLabel("Placement Y", { exact: true })).toHaveCount(0);
+  await placementCell.focus();
+  for (let i = 0; i < 8; i += 1) await placementCell.press("ArrowUp");
   const selection = editor.getByLabel("Pack placement", { exact: true });
   await expect(selection).not.toHaveValue("");
   const selectedId = await selection.inputValue();
   ok(selectedId);
-  await editor.getByLabel("Placement X", { exact: true }).fill("56");
-  await editor.getByRole("button", { name: "Apply placement", exact: true }).click();
+  for (let i = 0; i < 8; i += 1) await placementCell.press("ArrowRight");
   await editor.getByRole("button", { name: "Copy placement", exact: true }).click();
   await expect(selection.locator("option")).toHaveCount(3);
   await expect(selection).not.toHaveValue(selectedId);
   const copiedId = await selection.inputValue();
   ok(copiedId);
-  await editor.getByLabel("Placement X", { exact: true }).fill("88");
-  await editor.getByRole("button", { name: "Apply placement", exact: true }).click();
-  await expect(editor.getByRole("button", { name: "Apply placement", exact: true })).toBeDisabled();
+  await placementCell.focus();
+  for (let i = 0; i < 32; i += 1) await placementCell.press("ArrowRight");
   await host.save(scene, "scene");
   const readOutput = async () => {
     try {

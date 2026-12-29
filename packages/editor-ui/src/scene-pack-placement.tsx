@@ -150,8 +150,7 @@ export function ScenePackPlacementEditor(props: ScenePackPlacementEditorProps) {
     <label>Placement floor <select data-tkr-placement-floor="true" aria-label="Placement floor" value={floor} disabled={disabled} onChange={(event) => setField("floor", event.currentTarget.value)}>
       {scene.floors.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}
     </select></label>
-    <label>Placement X <input data-tkr-placement-x="true" aria-label="Placement X" type="number" step="1" value={x} disabled={disabled} onInput={(event) => setField("x", event.currentTarget.value)} /></label>
-    <label>Placement Y <input data-tkr-placement-y="true" aria-label="Placement Y" type="number" step="1" value={y} disabled={disabled} onInput={(event) => setField("y", event.currentTarget.value)} /></label>
+    {selected !== undefined && <p>Position: {selected.x}, {selected.y}</p>}
     <div>
       <CommandButton command="scenePack.place" data-tkr-placement-add="true">Place asset</CommandButton>
       <CommandButton command="scenePack.move" data-tkr-placement-move="true">Apply placement</CommandButton>

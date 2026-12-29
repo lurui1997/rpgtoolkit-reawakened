@@ -27,19 +27,19 @@ const scene = {
   placedPacks: [{ instanceId: "lamp-1", pack: "Packs/a.tkrpack", asset: "lantern", floor: "ground", x: 0, y: 0, presentation: { friendlyName: "Porch lamp" } }],
 } as unknown as Scene;
 
-interface Calls { named: [SceneElementHandle, Presentation][]; opened: string[] }
+interface Calls { named: [SceneElementHandle, Presentation][]; opened: string[]; changed: Scene[] }
 
 async function show(problem: string | null = null, withPort = true): Promise<{ el: HTMLElement; calls: Calls; change: (next: Scene) => Promise<void> }> {
   const el = document.createElement("div");
   document.body.append(el);
-  const calls: Calls = { named: [], opened: [] };
+  const calls: Calls = { named: [], opened: [], changed: [] };
   let current = scene;
   const listeners = new Set<() => void>();
   await act(async () => {
     const view = mountTerrainScene(el, {
       document: { getSnapshot: () => ({ scene: current }), subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); } },
       assets: createTerrainSceneAssets({ tilesets: [], assetTiles: [], packs: [] }).source,
-      onChange: () => undefined,
+      onChange: (next: Scene) => { calls.changed.push(next); current = next; for (const listener of listeners) listener(); },
       nativeBrushes: null,
       curationPort: null,
       onCurateTileset: null,
@@ -67,6 +67,23 @@ const press = async (target: Element, key: string, shiftKey = false): Promise<vo
   await act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true })); });
 };
 const button = (root: Element, label: string): HTMLButtonElement => [...root.querySelectorAll("button")].find((entry) => entry.textContent === label)!;
+
+test("default pack placement view hides coordinate inputs and moves the selected placement from the scene grid", async () => {
+  const { el, calls } = await show();
+  equal(el.querySelector('[aria-label="Placement X"]'), null);
+  equal(el.querySelector('[aria-label="Placement Y"]'), null);
+  await act(() => { row(el, "placedPacks:0").click(); });
+  const cell = el.querySelector<HTMLButtonElement>('[data-scene-cell-x="0"]')!;
+  await act(() => { cell.focus(); });
+  await press(cell, "ArrowRight");
+  await press(cell, "ArrowDown");
+  const moved = calls.changed.at(-1)?.placedPacks?.[0];
+  deepEqual(moved === undefined ? null : [moved.x, moved.y], [1, 1]);
+  match(el.textContent ?? "", /Position: 1, 1/);
+  await act(() => { row(el, "items:0").click(); cell.focus(); });
+  await press(cell, "ArrowRight");
+  equal(calls.changed.length, 2, "selecting another element must not move the old placement");
+});
 
 test("the list shows friendly names over what they stand for, by placements, regions and interactions", async () => {
   const { el } = await show();
