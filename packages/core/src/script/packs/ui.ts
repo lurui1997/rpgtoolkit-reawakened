@@ -399,7 +399,7 @@ export const UI_PLUGIN: PluginDefinition = {
 };
 
 export function applyUiEffect(
-  state: { ui: UiSection; surfaces?: SurfacesSection; engine?: { claims?: number[] }; time?: { tick: number } },
+  state: { ui: UiSection; surfaces?: SurfacesSection; engine?: { claims?: number[]; uiClaims?: number[] }; time?: { tick: number } },
   name: string,
   args: readonly PlainData[],
   /** Resolve a `font(name)` argument against the assets the project ships, when the caller has them. */
@@ -571,6 +571,8 @@ export function applyUiEffect(
         if (typeof claim.inputSeq === "number" && state.engine !== undefined) {
           const claims = state.engine.claims ??= [];
           if (!claims.includes(claim.inputSeq)) claims.push(claim.inputSeq);
+          const uiClaims = state.engine.uiClaims ??= [];
+          if (!uiClaims.includes(claim.inputSeq)) uiClaims.push(claim.inputSeq);
         }
         ui.surfaceActivated = null;
       }
@@ -582,6 +584,8 @@ export function applyUiEffect(
       if (typeof ui.surfaceCancelledSeq === "number" && state.engine !== undefined) {
         const claims = state.engine.claims ??= [];
         if (!claims.includes(ui.surfaceCancelledSeq)) claims.push(ui.surfaceCancelledSeq);
+        const uiClaims = state.engine.uiClaims ??= [];
+        if (!uiClaims.includes(ui.surfaceCancelledSeq)) uiClaims.push(ui.surfaceCancelledSeq);
       }
       ui.surfaceCancelled = false;
       ui.surfaceCancelledSeq = null;

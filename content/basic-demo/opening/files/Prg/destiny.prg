@@ -17,10 +17,10 @@ if (demo_destiny_briefed == 0)
 {
     demo_destiny_briefed = 1
     quest_main_stage = 2
-    quest_main_objective$ = "Head east into the Woodland to reach the rival clubhouse and recover the mascot."
+    quest_main_objective = "Head east into the Woodland to reach the rival clubhouse and recover the mascot."
     phone_msg_count = 4
-    phone_msg_4_from$ = "Destiny"
-    phone_msg_4_text$ = "rival school took the mascot east into the woods. branch out."
+    phone_msg_4_from = "Destiny"
+    phone_msg_4_text = "rival school took the mascot east into the woods. branch out."
     mediaplay("sfx/demo-quest.wav", { track: "sfx", loop: 0 })
     mwin("Destiny: They've taken the MacGuffin. Our proud school mascot.")
     mwin("Rowan: We used to stick chewing gum in its mouth.")

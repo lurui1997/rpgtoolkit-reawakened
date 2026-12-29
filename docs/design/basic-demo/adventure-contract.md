@@ -45,7 +45,7 @@ All six boards use `coordType: 0` (32 px grid, 1-based tile coordinates for `sen
 
 ## Persisted state keys
 
-Preserves all nine keys from `opening-contract.md` (`demo_opening_done`, `demo_lunch_given`, `demo_mum_chats`, `phone_msg_count`, `phone_msg_<n>_from$`, `phone_msg_<n>_text$`, `quest_main_stage`, `quest_main_title$`, `quest_main_objective$`) and adds:
+Preserves all nine keys from `opening-contract.md` (`demo_opening_done`, `demo_lunch_given`, `demo_mum_chats`, `phone_msg_count`, `phone_msg_<n>_from`, `phone_msg_<n>_text`, `quest_main_stage`, `quest_main_title`, `quest_main_objective`) and adds:
 
 | Key | Type | Meaning |
 |---|---|---|

@@ -2431,6 +2431,7 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
       pending: Array.from(pending.values(), (entry) => ({ reqId: entry.reqId, key: entry.key, kind: entry.kind })),
       failed,
       claims: state.engine.claims ?? [],
+      ...(state.engine.uiClaims === undefined ? {} : { uiClaims: state.engine.uiClaims }),
       ...(state.engine.phase === undefined ? {} : { phase: state.engine.phase }),
       ...(state.engine.video === undefined ? {} : { video: state.engine.video }),
       ...(state.engine.openTick === undefined ? {} : { openTick: state.engine.openTick }),
@@ -4956,6 +4957,7 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
     state.engine.phase = phase;
     switch (phase) {
       case "input": {
+        delete state.engine.uiClaims;
         delete state.ui.a11yAnnouncements;
         if (!state.ui.surfaceResultsPending) {
           state.ui.surfaceActivated = null;
@@ -4975,9 +4977,11 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
         }
         return;
       }
-      case "waits":
+      case "waits": {
+        // Retain pending surface keys for the same tick's trigger arbitration, while claims still hide them from reads.
+        const pendingSurfaceSeqs = [state.ui.surfaceActivated?.inputSeq, state.ui.surfaceCancelledSeq];
         // `get()` and `clearBuffer()` claims made during threads are pruned before rebuilding waits-phase claims.
-        pruneClaimed(state.input, state.engine.claims ?? []);
+        pruneClaimed(state.input, (state.engine.claims ?? []).filter((seq) => !pendingSurfaceSeqs.includes(seq)));
         state.engine.claims = [];
         const videoBefore = state.engine.video;
         runWaitsPhase(state.vm, phaseView(), defaultWaitPoll, (seq, discardBefore) => {
@@ -5002,8 +5006,9 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
           }
           delete state.engine.video;
         }
-        pruneClaimed(state.input, state.engine.claims ?? []);
+        pruneClaimed(state.input, (state.engine.claims ?? []).filter((seq) => !pendingSurfaceSeqs.includes(seq)));
         return;
+      }
       case "threads": {
         if (presentedFrameDirty && blockingAlive() && !blockingWasAlive) {
           refreshFrame(false);

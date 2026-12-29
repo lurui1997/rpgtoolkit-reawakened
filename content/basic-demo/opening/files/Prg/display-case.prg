@@ -12,7 +12,7 @@ if (demo_mascot_recovered == 1)
     demo_mascot_recovered = 0
     demo_ending_done = 1
     quest_main_stage = 4
-    quest_main_objective$ = "Quest complete! Open this project in the TK Reawakened editor to make it yours."
+    quest_main_objective = "Quest complete! Open this project in the TK Reawakened editor to make it yours."
     mediaplay("music/demo-victory.mid", { track: "music", loop: 1 })
     mediaplay("sfx/demo-quest.wav", { track: "sfx", loop: 0 })
     mwin("You return the Main MacGuffin to the display case. Nothing happens.")

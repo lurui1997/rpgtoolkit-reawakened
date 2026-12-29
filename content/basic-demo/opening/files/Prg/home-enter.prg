@@ -26,23 +26,23 @@ if (demo_opening_done == 0)
 
     // The received message and the objective are saved as ordinary script variables.
     phone_msg_count = 3
-    phone_msg_1_from$ = "Destiny"
-    phone_msg_1_text$ = "hey. remember me? from high school?"
-    phone_msg_2_from$ = "Destiny"
-    phone_msg_2_text$ = "your mum. anyway the main macguffin is missing"
-    phone_msg_3_from$ = "Destiny"
-    phone_msg_3_text$ = "no i work at the council now. we've put it on the website"
+    phone_msg_1_from = "Destiny"
+    phone_msg_1_text = "hey. remember me? from high school?"
+    phone_msg_2_from = "Destiny"
+    phone_msg_2_text = "your mum. anyway the main macguffin is missing"
+    phone_msg_3_from = "Destiny"
+    phone_msg_3_text = "no i work at the council now. we've put it on the website"
     quest_main_stage = 1
-    quest_main_title$ = "The Main MacGuffin Is Missin'"
-    quest_main_objective$ = "Destiny says the school mascot is missing. Take Mum's Packed Lunch, then look into it."
+    quest_main_title = "The Main MacGuffin Is Missin'"
+    quest_main_objective = "Destiny says the school mascot is missing. Take Mum's Packed Lunch, then look into it."
 
-    mwin("Destiny: " + phone_msg_1_text$)
+    mwin("Destiny: " + phone_msg_1_text)
     mwin("Rowan: How did you get this number?")
-    mwin("Destiny: " + phone_msg_2_text$)
+    mwin("Destiny: " + phone_msg_2_text)
     wait()
     mwincls()
     mwin("Rowan: Is this a prophecy?")
-    mwin("Destiny: " + phone_msg_3_text$)
+    mwin("Destiny: " + phone_msg_3_text)
     wait()
     mwincls()
 
@@ -54,7 +54,7 @@ if (demo_opening_done == 0)
     wait()
     mwincls()
 
-    mwin("New objective: " + quest_main_objective$)
+    mwin("New objective: " + quest_main_objective)
     wait()
     mwincls()
 
