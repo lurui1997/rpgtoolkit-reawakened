@@ -34,4 +34,5 @@
 # ID 118 maps issue #5167 (return retry after transient origin reopen refusal).
 # ID 119 maps issue #5168 (hosted extras-rights required-CI failure proof).
 # ID 120 maps issue #5191 (character editor workspace design).
-next_id = 205
+# ID 206 is reserved for issue #5462; ID 207 maps issue #5464.
+next_id = 208
