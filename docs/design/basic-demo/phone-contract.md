@@ -19,7 +19,7 @@ Every screen has the same header (its title and Back) over a reading panel. Text
 | Screen | Content | Changes it makes |
 |---|---|---|
 | Messages | `phone_msg_1` to `phone_msg_<phone_msg_count>`: sender and text, newest last. | None. |
-| Quests | `quest_main_title$` and `quest_main_objective$`; before the first objective, a line saying there is none. The herb errand appears once offered. | None. |
+| Quests | `quest_main_title` and `quest_main_objective`; before the first objective, a line saying there is none. The herb errand appears once offered. | None. |
 | Party | Each member's level, HP, SMP and special moves with their description. A move the menu can use has Use. | The move's program. |
 | Items | The party's gold, then each held item and its count. Choosing one offers Use (then a member), Info and Drop, with Use focused. A key item cannot be dropped. | `inventory.use`, `inventory.removeItem`. |
 | Equipment | Each member, then their slots, then the items that fit, with Remove for a filled slot. | `inventory.replace`, `inventory.removeEquipment`. |

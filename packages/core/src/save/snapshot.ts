@@ -1508,6 +1508,13 @@ function validateEngineShape(value: unknown): void {
       shapeError(`the snapshot's engine.${key} must be a positive whole number`);
     }
   }
+  if (engine.uiClaims !== undefined) {
+    for (const [index, value] of arrayAt(engine.uiClaims, "engine.uiClaims").entries()) {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+        shapeError(`the snapshot's engine.uiClaims[${index}] must be a positive whole number`);
+      }
+    }
+  }
   if (engine.heldFrame !== undefined && engine.heldFrame !== true) {
     shapeError("the snapshot's engine.heldFrame must be true when present");
   }

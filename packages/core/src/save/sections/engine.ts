@@ -53,6 +53,8 @@ export type EngineSection = {
   readonly failed?: boolean;
   phase?: EnginePhase;
   claims?: number[];
+  /** UI claims made during the current tick, including keys consumed by a wait. */
+  uiClaims?: number[];
   openTick?: OpenTickCursor;
   pendingEffects?: EngineEffectQueue;
   effectDropped?: Partial<Record<SectionKey, number>>;

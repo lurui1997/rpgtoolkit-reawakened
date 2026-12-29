@@ -65,7 +65,7 @@ export const PACK_DIRECTORY = process.env.TKR_CONTENT_PACK_DIR
 const ART = join(repoRoot, "media", "basic-demo");
 
 export const PACK_ID = "basic-demo-opening";
-export const PACK_VERSION = "2.1.0";
+export const PACK_VERSION = "2.1.1";
 const HOME_MUSIC = "home.mid";
 const LIBRARY_AUDIO = join(repoRoot, "content", "library", "starter-audio");
 const LIBRARY_CUE = "Media/music/interior.mid";
@@ -260,19 +260,19 @@ const STATE = [
   { key: "demo_lunch_given", type: "number", meaning: "1 once Mum has handed over the Packed Lunch." },
   { key: "demo_mum_chats", type: "number", meaning: "How many optional banter lines Mum has said." },
   { key: "phone_msg_count", type: "number", meaning: "How many phone messages exist." },
-  { key: "phone_msg_1_from$", type: "string", meaning: "The sender of phone message 1." },
-  { key: "phone_msg_1_text$", type: "string", meaning: "The text of phone message 1." },
-  { key: "phone_msg_2_from$", type: "string", meaning: "The sender of phone message 2." },
-  { key: "phone_msg_2_text$", type: "string", meaning: "The text of phone message 2." },
-  { key: "phone_msg_3_from$", type: "string", meaning: "The sender of phone message 3." },
-  { key: "phone_msg_3_text$", type: "string", meaning: "The text of phone message 3." },
-  { key: "phone_msg_4_from$", type: "string", meaning: "The sender of phone message 4." },
-  { key: "phone_msg_4_text$", type: "string", meaning: "The text of phone message 4." },
-  { key: "phone_msg_5_from$", type: "string", meaning: "The sender of phone message 5." },
-  { key: "phone_msg_5_text$", type: "string", meaning: "The text of phone message 5." },
+  { key: "phone_msg_1_from", type: "string", meaning: "The sender of phone message 1." },
+  { key: "phone_msg_1_text", type: "string", meaning: "The text of phone message 1." },
+  { key: "phone_msg_2_from", type: "string", meaning: "The sender of phone message 2." },
+  { key: "phone_msg_2_text", type: "string", meaning: "The text of phone message 2." },
+  { key: "phone_msg_3_from", type: "string", meaning: "The sender of phone message 3." },
+  { key: "phone_msg_3_text", type: "string", meaning: "The text of phone message 3." },
+  { key: "phone_msg_4_from", type: "string", meaning: "The sender of phone message 4." },
+  { key: "phone_msg_4_text", type: "string", meaning: "The text of phone message 4." },
+  { key: "phone_msg_5_from", type: "string", meaning: "The sender of phone message 5." },
+  { key: "phone_msg_5_text", type: "string", meaning: "The text of phone message 5." },
   { key: "quest_main_stage", type: "number", meaning: "0 unset, 1 opening, 2 briefed, 3 mascot recovered, 4 returned/complete." },
-  { key: "quest_main_title$", type: "string", meaning: "A short title for the main objective." },
-  { key: "quest_main_objective$", type: "string", meaning: "The next step in plain language." },
+  { key: "quest_main_title", type: "string", meaning: "A short title for the main objective." },
+  { key: "quest_main_objective", type: "string", meaning: "The next step in plain language." },
   { key: "demo_destiny_briefed", type: "number", meaning: "1 once Destiny has delivered the town briefing." },
   { key: "demo_shop_intro", type: "number", meaning: "1 once the shopkeeper's intro banter has played." },
   { key: "demo_herb_quest_stage", type: "number", meaning: "0 unoffered, 1 active, 2 three herbs exchanged for two potions." },
