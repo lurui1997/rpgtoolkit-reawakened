@@ -1985,8 +1985,14 @@ test("#5441 unequal card lengths disable both move buttons and palette commands 
   try {
     for (const [index, direction] of [[0, "down"], [1, "up"]] as const) {
       const button = card(index).querySelector<HTMLButtonElement>(`[data-command="program.visual.reorderEvent.${direction}"]`)!;
-      equal(button.disabled, true);
+      equal(button.getAttribute("aria-disabled"), "true");
       match(button.title, /same number of lines/);
+      const reason = document.getElementById(button.getAttribute("aria-describedby")!);
+      equal(reason?.textContent, button.title);
+      await act(() => button.focus());
+      equal(document.activeElement, button, "keyboard users can reach the reason");
+      await act(() => button.click());
+      equal(textOf(s), 'mwin("A")\nwait()\nmwincls()\ndelay(1)\nwait()\n');
       await act(() => card(index).querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea")!.focus());
       const palette = command(`Visual events: Move card ${direction}`);
       equal(palette.disabled, true);

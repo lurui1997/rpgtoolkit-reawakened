@@ -97,8 +97,8 @@ const selectable = ({ selected, select }: BlockSelection) => ({
 function CardActions({ label }: { readonly label: string }) {
   return (
     <div class="tkr-visual-actions">
-      <CommandButton command={`${VISUAL_EVENT_COMMANDS.reorder}.up`} aria-label={`Move ${label} up`}>Move up</CommandButton>
-      <CommandButton command={`${VISUAL_EVENT_COMMANDS.reorder}.down`} aria-label={`Move ${label} down`}>Move down</CommandButton>
+      <CommandButton command={`${VISUAL_EVENT_COMMANDS.reorder}.up`} aria-label={`Move ${label} up`} focusableWhenDisabled>Move up</CommandButton>
+      <CommandButton command={`${VISUAL_EVENT_COMMANDS.reorder}.down`} aria-label={`Move ${label} down`} focusableWhenDisabled>Move down</CommandButton>
       <CommandButton command={VISUAL_EVENT_COMMANDS.delete}>{`Remove ${label}`}</CommandButton>
     </div>
   );
