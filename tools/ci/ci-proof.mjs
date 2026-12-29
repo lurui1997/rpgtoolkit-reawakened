@@ -1,6 +1,6 @@
 // Proven trees for the merge queue (ADR 0016, amendment "Merge queue: reuse a proven tree").
 //
-// A successful CI run records the tree it tested as an artifact named `ci-proof-<tree sha>` (the last step of
+// A successful CI gate records the tree it tested as an artifact named `ci-proof-<tree sha>` (the last step of
 // `gate`). A later run of the same files may then defer its heavy steps instead of repeating them:
 //
 // * a `merge_group` run reuses only its own pull request's successful `pull_request` run of the identical tree;
@@ -29,6 +29,33 @@ export function queuePullRequest(headRef) {
   if (typeof headRef !== "string") return null;
   const match = /(?:^|\/)gh-readonly-queue\/.+\/pr-([1-9][0-9]{0,9})-[0-9a-f]{40}$/u.exec(headRef);
   return match === null ? null : Number(match[1]);
+}
+
+async function successfulGate(api, repo, runId) {
+  const gates = [];
+  for (let page = 1; ; page += 1) {
+    const listing = await api(`/repos/${repo}/actions/runs/${runId}/jobs?per_page=100&page=${page}`);
+    if (!Array.isArray(listing?.jobs) || !Number.isSafeInteger(listing.total_count) || listing.total_count < 0) return false;
+    gates.push(...listing.jobs.filter((job) => job?.name === "gate"));
+    if (page * 100 >= listing.total_count) break;
+    if (listing.jobs.length !== 100) return false;
+  }
+  return gates.length === 1 && gates[0].status === "completed" && gates[0].conclusion === "success";
+}
+
+export async function findReleaseRun({ api, repo, headSha }) {
+  if (typeof repo !== "string" || !REPO.test(repo) || typeof headSha !== "string" || !SHA.test(headSha)) return null;
+  for (let page = 1; ; page += 1) {
+    const listing = await api(`/repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${headSha}&per_page=100&page=${page}`);
+    if (!Array.isArray(listing?.workflow_runs) || !Number.isSafeInteger(listing.total_count) || listing.total_count < 0) return null;
+    for (const run of listing.workflow_runs) {
+      if (run?.path !== CI_WORKFLOW_PATH || run.status !== "completed" || run.event !== "push"
+        || run.head_branch !== "main" || run.head_sha !== headSha || !Number.isSafeInteger(run.id)
+        || run.repository?.full_name !== repo || run.head_repository?.full_name !== repo) continue;
+      if (await successfulGate(api, repo, run.id)) return run.id;
+    }
+    if (page * 100 >= listing.total_count || listing.workflow_runs.length !== 100) return null;
+  }
 }
 
 /**
@@ -73,10 +100,12 @@ export async function findProof({ api, repo, event, tree, headSha, headRef, curr
   for (const artifact of candidates) {
     const run = await api(`/repos/${repo}/actions/runs/${artifact.workflow_run.id}`);
     if (run?.path !== CI_WORKFLOW_PATH) continue;
-    if (run.status !== "completed" || run.conclusion !== "success") continue;
+    if (run.status !== "completed") continue;
     if (run.repository?.full_name !== repo || run.head_repository?.full_name !== repo) continue;
     const label = accepts(run);
-    if (typeof label === "string") return { proven: true, runId: run.id, label };
+    if (typeof label === "string" && run.id === artifact.workflow_run.id && await successfulGate(api, repo, run.id)) {
+      return { proven: true, runId: run.id, label };
+    }
   }
   return { proven: false, why: `no successful CI run of ${event === "push" ? "this commit in the merge queue" : "this pull request"} proved tree ${tree.slice(0, 12)}` };
 }
@@ -106,10 +135,25 @@ export function githubApi({ token, base = "https://api.github.com", fetchImpl = 
  * CLI. Reads EVENT_NAME, TREE, HEAD_SHA, HEAD_REF, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_TOKEN and GITHUB_API_URL.
  * Default mode writes `full=` and `reason=` to `$GITHUB_OUTPUT` (or stdout) and always exits 0.
  * `--verify` exits 1 unless a proof is found, for `gate`'s cross-check.
+ * `--verify-release` requires a completed main-push run for GITHUB_SHA with a successful gate.
  */
 async function runCli() {
   const verify = process.argv.includes("--verify");
   const env = process.env;
+  if (process.argv.includes("--verify-release")) {
+    try {
+      const runId = await findReleaseRun({ api: githubApi({ token: env.GITHUB_TOKEN, base: env.GITHUB_API_URL || "https://api.github.com" }), repo: env.GITHUB_REPOSITORY ?? "", headSha: env.GITHUB_SHA ?? "" });
+      if (runId !== null) {
+        console.log(`release: CI gate succeeded in run ${runId}`);
+        return;
+      }
+      console.error("release: no completed main-push CI run with a successful gate for this commit");
+    } catch (error) {
+      console.error(`release: CI lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    process.exitCode = 1;
+    return;
+  }
   const tree = env.TREE ?? "";
   let result;
   try {

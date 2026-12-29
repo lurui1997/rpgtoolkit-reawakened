@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findProof, githubApi, proofArtifactName, queuePullRequest, verdictLines } from "../ci-proof.mjs";
+import { findProof, findReleaseRun, githubApi, proofArtifactName, queuePullRequest, verdictLines } from "../ci-proof.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, "..", "ci-proof.mjs");
@@ -34,11 +34,17 @@ function prRun(overrides = {}) {
 }
 
 /** An API double over a list of artifacts and a map of runs; it records every path asked for. */
-function fakeApi(artifacts, runs) {
+function fakeApi(artifacts, runs, jobs = new Map()) {
   const asked = [];
   const api = async (path) => {
     asked.push(path);
     if (path.startsWith(`/repos/${REPO}/actions/artifacts?`)) return { total_count: artifacts.length, artifacts };
+    if (path.startsWith(`/repos/${REPO}/actions/workflows/ci.yml/runs?`)) return { total_count: runs.size, workflow_runs: [...runs.values()] };
+    const jobRun = /\/actions\/runs\/(\d+)\/jobs\?/u.exec(path);
+    if (jobRun !== null) {
+      const list = jobs.get(Number(jobRun[1])) ?? [{ name: "gate", status: "completed", conclusion: "success" }];
+      return { total_count: list.length, jobs: list };
+    }
     const run = /\/actions\/runs\/(\d+)$/u.exec(path);
     if (run !== null && runs.has(Number(run[1]))) return runs.get(Number(run[1]));
     throw new Error(`unexpected ${path}`);
@@ -74,7 +80,6 @@ test("a merge-queue run refuses every run that does not prove this pull request'
     "a fork": prRun({ head_repository: { full_name: "someone/fork" } }),
     "another repository": prRun({ repository: { full_name: "other/repo" } }),
     "another workflow": prRun({ path: ".github/workflows/canary.yml" }),
-    "a failed run": prRun({ conclusion: "failure" }),
     "a run still in progress": prRun({ status: "in_progress", conclusion: null }),
     "a push run": prRun({ event: "push" }),
   };
@@ -94,6 +99,7 @@ test("the newest acceptable proof wins and unacceptable ones are passed over", a
   const { api } = fakeApi(
     [artifact(5, { created_at: "2026-12-13T00:00:00Z" }), artifact(6, { created_at: "2026-12-14T02:00:00Z" })],
     new Map([[5, prRun({ id: 5 })], [6, prRun({ id: 6, conclusion: "failure" })]]),
+    new Map([[6, [{ name: "gate", status: "completed", conclusion: "failure" }]]]),
   );
   deepEqual(await queue(api), { proven: true, runId: 5, label: "pull_request #42" });
 });
@@ -104,6 +110,55 @@ test("a push to main reuses only the merge-queue run of the identical commit", a
   deepEqual(await push(queueRun), { proven: true, runId: 11, label: "merge_group bbbbbbb" });
   equal((await push({ ...queueRun, head_sha: "f".repeat(40) })).proven, false, "another commit with the same tree is not this commit");
   equal((await push({ ...queueRun, event: "pull_request" })).proven, false, "a pull request run does not vouch for a push");
+});
+
+test("completed runs need their own successful gate, regardless of the workflow conclusion", async () => {
+  for (const conclusion of ["failure", "cancelled", "success"]) {
+    const runs = new Map([[7, prRun({ conclusion })]]);
+    equal((await queue(fakeApi([artifact(7)], runs).api)).proven, true, conclusion);
+    for (const jobs of [[], [{ name: "gate", status: "completed", conclusion: "failure" }], [{ name: "gate", status: "in_progress", conclusion: null }], [{ name: "other", status: "completed", conclusion: "success" }]]) {
+      equal((await queue(fakeApi([artifact(7)], runs, new Map([[7, jobs]])).api)).proven, false);
+    }
+  }
+});
+
+test("a successful gate in a different run cannot prove this run", async () => {
+  const runs = new Map([[7, prRun({ conclusion: "failure" })], [8, prRun({ id: 8, pull_requests: [{ number: 41 }] })]]);
+  const jobs = new Map([[7, []], [8, [{ name: "gate", status: "completed", conclusion: "success" }]]]);
+  equal((await queue(fakeApi([artifact(7), artifact(8)], runs, jobs).api)).proven, false);
+});
+
+test("gate lookup reads every jobs page and fails closed on a truncated page", async () => {
+  const runs = new Map([[7, prRun({ conclusion: "failure" })]]);
+  const base = fakeApi([artifact(7)], runs).api;
+  const otherJobs = Array.from({ length: 100 }, (_, index) => ({ name: `other-${index}` }));
+  const api = async (path) => {
+    if (path.includes("/jobs?")) return path.endsWith("page=1")
+      ? { total_count: 101, jobs: otherJobs }
+      : { total_count: 101, jobs: [{ name: "gate", status: "completed", conclusion: "success" }] };
+    return base(path);
+  };
+  equal((await queue(api)).proven, true);
+  const truncated = async (path) => path.includes("/jobs?") ? { total_count: 101, jobs: [] } : base(path);
+  equal((await queue(truncated)).proven, false);
+});
+
+test("release selects only a completed main push of the exact commit and repository with its own successful gate", async () => {
+  const good = prRun({ event: "push", head_branch: "main", head_sha: HEAD, conclusion: "failure" });
+  const check = (run, jobs) => findReleaseRun({ api: fakeApi([], new Map([[7, run]]), new Map([[7, jobs]])).api, repo: REPO, headSha: HEAD });
+  const gate = [{ name: "gate", status: "completed", conclusion: "success" }];
+  equal(await check(good, gate), 7);
+  equal(await check({ ...good, conclusion: "cancelled" }, gate), 7);
+  const wrongThenRight = new Map([[7, { ...good, id: 7 }], [8, { ...good, id: 8 }]]);
+  const separate = new Map([[7, []], [8, gate]]);
+  equal(await findReleaseRun({ api: fakeApi([], wrongThenRight, separate).api, repo: REPO, headSha: HEAD }), 8);
+  equal(await findReleaseRun({ api: fakeApi([], wrongThenRight, new Map([[7, []], [8, []]])).api, repo: REPO, headSha: HEAD }), null);
+  for (const change of [{ event: "pull_request" }, { head_branch: "other" }, { head_sha: "f".repeat(40) }, { status: "in_progress" }, { path: ".github/workflows/other.yml" }, { repository: { full_name: "other/repo" } }, { head_repository: { full_name: "other/repo" } }]) {
+    equal(await check({ ...good, ...change }, gate), null);
+  }
+  for (const jobs of [[], [{ name: "gate", status: "completed", conclusion: "failure" }], [{ name: "gate", status: "in_progress", conclusion: null }]]) equal(await check(good, jobs), null);
+  const workflow = readFileSync(resolve(here, "..", "..", "..", ".github", "workflows", "release-rpgcode.yml"), "utf8");
+  match(workflow, /node tools\/ci\/ci-proof\.mjs --verify-release/u);
 });
 
 test("other events, bad inputs and a queue branch without a pull request never reuse a proof", async () => {
@@ -205,6 +260,9 @@ test("workflow: the classify step reuses a proof on the queue and main, uses the
     if (mode === "down") return reply(500, {});
     if (request.url.startsWith(`/repos/${REPO}/actions/artifacts?`)) {
       return reply(200, { artifacts: request.url.includes(tree) ? [{ name: `ci-proof-${tree}`, expired: false, created_at: "2026-12-14T00:00:00Z", workflow_run: { id: 7 } }] : [] });
+    }
+    if (request.url.startsWith(`/repos/${REPO}/actions/runs/7/jobs?`)) {
+      return reply(200, { total_count: 1, jobs: [{ name: "gate", status: "completed", conclusion: "success" }] });
     }
     if (request.url === `/repos/${REPO}/actions/runs/7`) {
       return reply(200, mode === "push"

@@ -45,18 +45,15 @@ jobs:
       - name: Require verification before a partial extension recovery
         if: ${{ inputs.extension_target != 'both' && !inputs.previous_extension_verified }}
         run: echo 'Verify the already-published registry version and VSIX before resuming' >&2; exit 1
-      - name: Require a successful CI run for this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          count="$(gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" --json status,conclusion,headSha,headBranch,event --jq '[.[] | select(.event == "push" and .headBranch == "main" and .status == "completed" and .conclusion == "success")] | length')"
-          if [ "$count" -eq 0 ]; then echo 'No successful CI run for this exact commit' >&2; exit 1; fi
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24.21.0
           registry-url: https://registry.npmjs.org/
+      - name: Require a successful CI gate for this commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/ci/ci-proof.mjs --verify-release
+      - uses: pnpm/action-setup@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2

@@ -1174,13 +1174,13 @@ jobs:
           # macos-skip:start
           # macOS desktop legs are advisory; Linux and Windows remain required (#5217).
           for job in desktop desktop-editor-package; do
-            case "$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')" in failure|cancelled|abandoned) ;; *) continue ;; esac
+            case "$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')" in failure|cancelled|abandoned|skipped) ;; *) continue ;; esac
             legs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
               --jq ".jobs[] | select(.name | startswith(\"$job (\")) | \"\(.name)|\(.conclusion)\"") \
               || { echo "gate failed: cannot list the $job legs"; exit 1; }
             printf '%s\n' "$legs"
-            other=$(printf '%s\n' "$legs" | awk -F'|' 'NF && !($2 == "success" || ($1 ~ /[(]macos-15[)]$/ && ($2 == "cancelled" || $2 == "failure")))')
-            macos=$(printf '%s\n' "$legs" | awk -F'|' '$1 ~ /[(]macos-15[)]$/ && ($2 == "cancelled" || $2 == "failure")')
+            other=$(printf '%s\n' "$legs" | awk -F'|' 'NF && !($2 == "success" || ($1 ~ /[(]macos-15[)]$/ && $2 ~ /^(failure|cancelled|timed_out|action_required|startup_failure|neutral|skipped|stale)$/))')
+            macos=$(printf '%s\n' "$legs" | awk -F'|' '$1 ~ /[(]macos-15[)]$/ && $2 ~ /^(failure|cancelled|timed_out|action_required|startup_failure|neutral|skipped|stale)$/')
             linux=$(printf '%s\n' "$legs" | awk -F'|' '$1 ~ /[(]ubuntu-24.04[)]$/ && $2 == "success"')
             windows=$(printf '%s\n' "$legs" | awk -F'|' '$1 ~ /[(]windows-2022[)]$/ && $2 == "success"')
             if [ -n "$macos" ] && [ -n "$linux" ] && [ -n "$windows" ] && [ -z "$other" ]; then

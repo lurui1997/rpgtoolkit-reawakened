@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,6 +14,79 @@ const CANARY_HOST = "editor-canary.tk-reawakened.com";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const PAGE = '<title>RPG Toolkit editor</title>\n<span id="build-badge" class="tkr-web-build"></span>';
+
+test("editor and demo select the newest main commit with a successful gate on the same completed push run", () => {
+  const workflow = readFileSync(new URL("../../../.github/workflows/canary.yml", import.meta.url), "utf8");
+  const scripts = [...workflow.matchAll(/cat > "\$RUNNER_TEMP\/newest-passed\.sh" <<'SCRIPT'\n([\s\S]*?)\n          SCRIPT/g)]
+    .map((match) => match[1].replace(/^          /gm, ""));
+  assert.equal(scripts.length, 2);
+  assert.equal((workflow.match(/github\.event\.workflow_run\.event == 'push'/g) ?? []).length, 2);
+  assert.doesNotMatch(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
+
+  const root = mkdtempSync(join(tmpdir(), "tkr-canary-selection-"));
+  try {
+    writeFileSync(join(root, "gh"), `#!/bin/bash
+set -euo pipefail
+case "$*" in
+  *actions/workflows/ci.yml/runs*) cat "$FIXTURES/runs.json" ;;
+  *actions/runs/*/jobs*) id="\${*: -1}"; id="\${id%%/jobs*}"; id="\${id##*/}"; cat "$FIXTURES/$id.json" ;;
+  *commits?*) cat "$FIXTURES/commits.json" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const run = (id, head_sha, overrides = {}) => ({
+      id, head_sha, status: "completed", conclusion: "failure", event: "push",
+      head_branch: "main", head_repository: { full_name: "owner/repo" }, ...overrides,
+    });
+    const gate = (conclusion = "success", status = "completed") => ({ name: "gate", status, conclusion });
+    writeFileSync(join(root, "runs.json"), JSON.stringify({ workflow_runs: [
+      run(1, "new", { event: "pull_request" }),
+      run(2, "new", { head_repository: { full_name: "other/repo" } }),
+      run(3, "new", { head_branch: "other" }),
+      run(4, "new", { status: "in_progress" }),
+      run(5, "new"),
+      run(6, "middle", { conclusion: "cancelled" }),
+      run(7, "old"),
+      run(8, "old"),
+    ] }));
+    writeFileSync(join(root, "commits.json"), JSON.stringify([{ sha: "new" }, { sha: "middle" }, { sha: "old" }]));
+    for (const [id, jobs] of Object.entries({
+      5: [gate("failure")],
+      6: [gate(), { name: "macos", status: "completed", conclusion: "cancelled" }],
+      7: [gate()],
+      8: [{ name: "unit", status: "completed", conclusion: "success" }],
+    })) writeFileSync(join(root, `${id}.json`), JSON.stringify({ jobs }));
+
+    const execute = (script) => spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${root}:${process.env.PATH}`, FIXTURES: root, GITHUB_REPOSITORY: "owner/repo" },
+    });
+    for (const script of scripts) {
+      let result = execute(script);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "middle");
+
+      writeFileSync(join(root, "6.json"), JSON.stringify({ jobs: [gate("success", "in_progress")] }));
+      result = execute(script);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "old");
+
+      writeFileSync(join(root, "7.json"), JSON.stringify({ jobs: [] }));
+      result = execute(script);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "");
+
+      rmSync(join(root, "6.json"));
+      result = execute(script);
+      assert.notEqual(result.status, 0);
+
+      writeFileSync(join(root, "6.json"), JSON.stringify({ jobs: [gate()] }));
+      writeFileSync(join(root, "7.json"), JSON.stringify({ jobs: [gate()] }));
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("stamp names the commit in the title and a badge", () => {
   const stamped = stampCanary(PAGE, SHA);

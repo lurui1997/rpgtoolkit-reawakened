@@ -19,11 +19,10 @@ jobs:
   deploy:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
-    # Only successful main push runs enter the deploy queue; skipped PR-completion events cannot displace a pending deploy.
+    # Only main push runs enter the deploy queue; skipped PR-completion events cannot displace a pending deploy.
     concurrency:
       group: editor-canary
       cancel-in-progress: false
@@ -45,9 +44,15 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/newest-passed.sh" <<'SCRIPT'
           set -euo pipefail
-          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100" \
-            | jq -c --arg repo "$GITHUB_REPOSITORY" \
-                '[.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .conclusion == "success" and .head_repository.full_name == $repo) | .head_sha]')"
+          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100" \
+            | jq -r --arg repo "$GITHUB_REPOSITORY" \
+                '.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .status == "completed" and .head_repository.full_name == $repo) | [.id, .head_sha] | @tsv' \
+            | while IFS=$'\t' read -r run sha; do
+                jobs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?per_page=100")" || exit 1
+                if jq -se 'any(.[].jobs[]; .name == "gate" and .status == "completed" and .conclusion == "success")' <<< "$jobs" > /dev/null; then
+                  printf '%s\n' "$sha"
+                fi
+              done | jq -Rsc 'split("\n") | map(select(length > 0))')"
           # Main's own order decides which is newest, so rerunning an old commit's CI cannot bring that commit back.
           gh api "repos/${GITHUB_REPOSITORY}/commits?sha=main&per_page=100" \
             | jq -r --argjson passed "$passed" '[.[].sha | select(. as $sha | $passed | index($sha))] | first // empty'
@@ -58,7 +63,7 @@ jobs:
             echo "sha=$sha" >> "$GITHUB_OUTPUT"
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "none of main's latest commits has a successful push CI run; skipping"
+            echo "none of main's latest commits has a successful push CI gate; skipping"
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -195,8 +200,7 @@ jobs:
   demo:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     concurrency:
@@ -220,9 +224,15 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/newest-passed.sh" <<'SCRIPT'
           set -euo pipefail
-          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100" \
-            | jq -c --arg repo "$GITHUB_REPOSITORY" \
-                '[.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .conclusion == "success" and .head_repository.full_name == $repo) | .head_sha]')"
+          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100" \
+            | jq -r --arg repo "$GITHUB_REPOSITORY" \
+                '.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .status == "completed" and .head_repository.full_name == $repo) | [.id, .head_sha] | @tsv' \
+            | while IFS=$'\t' read -r run sha; do
+                jobs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?per_page=100")" || exit 1
+                if jq -se 'any(.[].jobs[]; .name == "gate" and .status == "completed" and .conclusion == "success")' <<< "$jobs" > /dev/null; then
+                  printf '%s\n' "$sha"
+                fi
+              done | jq -Rsc 'split("\n") | map(select(length > 0))')"
           # Main's own order decides which is newest, so rerunning an old commit's CI cannot bring that commit back.
           gh api "repos/${GITHUB_REPOSITORY}/commits?sha=main&per_page=100" \
             | jq -r --argjson passed "$passed" '[.[].sha | select(. as $sha | $passed | index($sha))] | first // empty'
@@ -233,7 +243,7 @@ jobs:
             echo "sha=$sha" >> "$GITHUB_OUTPUT"
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "none of main's latest commits has a successful push CI run; skipping"
+            echo "none of main's latest commits has a successful push CI gate; skipping"
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

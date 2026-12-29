@@ -352,11 +352,15 @@ test("gate makes only unsuccessful macOS desktop legs advisory (#5217)", () => {
     const failedMacos = verdict("failure", "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|failure\ndesktop (windows-2022)|success");
     equal(failedMacos.status, 0, failedMacos.stdout + failedMacos.stderr);
     match(failedMacos.stdout, /::warning::desktop/u);
+    const timedOutMacos = verdict("failure", "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|timed_out\ndesktop (windows-2022)|success");
+    equal(timedOutMacos.status, 0, timedOutMacos.stdout + timedOutMacos.stderr);
     const failedPackageMacos = verdict("failure", "desktop-editor-package (ubuntu-24.04)|success\ndesktop-editor-package (macos-15)|failure\ndesktop-editor-package (windows-2022)|success", "desktop-editor-package");
     equal(failedPackageMacos.status, 0, failedPackageMacos.stdout + failedPackageMacos.stderr);
     match(failedPackageMacos.stdout, /::warning::desktop-editor-package/u);
     for (const legs of [
       "desktop (ubuntu-24.04)|failure\ndesktop (macos-15)|failure\ndesktop (windows-2022)|success",
+      "desktop (ubuntu-24.04)|timed_out\ndesktop (macos-15)|timed_out\ndesktop (windows-2022)|success",
+      "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|\ndesktop (windows-2022)|success",
       "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|failure",
       "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|cancelled\ndesktop (windows-2022)|cancelled",
       "desktop (ubuntu-24.04)|success\ndesktop (macos-15)|cancelled\ndesktop (windows-2022)|",
