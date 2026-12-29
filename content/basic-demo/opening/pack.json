@@ -2,7 +2,7 @@
   "schema": "tkr.content-pack",
   "schemaVersion": 1,
   "id": "basic-demo-opening",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "kind": "demo",
   "title": "BASIC DEMO! adventure",
   "summary": "Playable six-board adventure across home, hometown, shop, woodland, rival clubhouse, and display room with Pip, visible battles, specials, gear, quests, music, and defeat handler.",

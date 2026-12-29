@@ -65,7 +65,7 @@ export const PACK_DIRECTORY = process.env.TKR_CONTENT_PACK_DIR
 const ART = join(repoRoot, "media", "basic-demo");
 
 export const PACK_ID = "basic-demo-opening";
-export const PACK_VERSION = "2.1.0";
+export const PACK_VERSION = "2.1.1";
 const HOME_MUSIC = "home.mid";
 const LIBRARY_AUDIO = join(repoRoot, "content", "library", "starter-audio");
 const LIBRARY_CUE = "Media/music/interior.mid";

@@ -139,7 +139,7 @@ test("the wizard's Demo plays with real gear and a saved message; an edited line
   if (!opened.ok) return;
   const document = opened.document as unknown as ProgramDocument;
   const text = document.getSnapshot().text;
-  match(text, /phone_msg_1_text\$ = "hey\. remember me\? from high school\?"/);
+  match(text, /phone_msg_1_text = "hey\. remember me\? from high school\?"/);
   const edited = text.replace("Warrior Two, specifically.", "Warrior Two, specifically. Namaste.");
   ok(edited !== text);
   ok(document.apply({ type: "edit-text", edits: [{ from: 0, to: text.length, text: edited }] }).ok);

@@ -78,9 +78,22 @@ test("check: a warning with an autofix is a schema-valid diagnostic and does not
 });
 
 test("check: the bundled BASIC DEMO programs have no warnings", () => {
-  const demo = join(here, "..", "..", "..", "content", "basic-demo", "opening", "files");
-  const { result } = json(["check", demo]);
+  const repo = join(here, "..", "..", "..");
+  const demo = join(repo, "content", "basic-demo");
+  const roots = [join(demo, "opening", "files"), join(demo, "title", "files")];
+  const count = roots.flatMap((root) => readdirSync(root, { recursive: true, encoding: "utf8" }))
+    .filter((path) => path.toLowerCase().endsWith(".prg")).length;
+  const { result } = json(["check", "--dialect", "tk3", ...roots], repo);
+  ok(count > 0);
+  strictEqual(result.summary.files, count);
   deepEqual(result.diagnostics.filter((item) => item.severity === "warning"), []);
+  // These existing battle-context errors are tracked in #5454; any other error can hide lint findings.
+  deepEqual(result.diagnostics.filter((item) => item.severity === "error").map((item) => [
+    item.file, item.rule, item.message,
+  ]), [
+    ["content/basic-demo/opening/files/Prg/darren-ai.prg", "lint/unknown-command", "`special` is not a script function, class, label or registered command"],
+    ["content/basic-demo/opening/files/Prg/special-thunderstorm.prg", "lint/unknown-command", "`special` is not a script function, class, label or registered command"],
+  ]);
 });
 
 test("check: a program that uses `this` is content, never an internal error", () => {
