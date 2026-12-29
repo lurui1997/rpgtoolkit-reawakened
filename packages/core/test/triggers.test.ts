@@ -260,15 +260,20 @@ test("UI-claimed activation keys do not trigger items or programs in the same ti
   }
 });
 test("a UI-claimed held confirmation cannot leak through the deferred boot poll", () => {
-  const world = board([], [item(0, 16, 0, 1)]);
-  const state = stateWith(world, [itemActor(world, world.items![0]!, 0)]);
-  state.input = createInputSection({ bindings: { keys: { Enter: "confirm" } } });
-  applyInputEvent(state.input, { kind: "key", name: "Enter", code: "Enter", char: null, down: true });
-  const sequence = state.input.keys[0]?.seq;
-  if (sequence === undefined) throw new Error("expected key sequence");
-  state.ui.surfaceActivated = { owner: 7, surfaceId: "menu", itemId: "close", index: 0, action: null, inputSeq: sequence, cancelled: false };
-  applyUiEffect(state, "uiActivated", [7]);
-  equal(runTriggersPhase(state, { programRef: (name) => ref(name) }).length, 0);
+  for (const claimed of [false, true]) {
+    const world = board([], [item(0, 16, 0, 1)]);
+    const state = stateWith(world, [itemActor(world, world.items![0]!, 0)]);
+    state.input = createInputSection({ bindings: { keys: { Enter: "confirm" } } });
+    state.triggers.lastKeySeq = -1;
+    applyInputEvent(state.input, { kind: "key", name: "Enter", code: "Enter", char: null, down: true });
+    const sequence = state.input.keys[0]?.seq;
+    if (sequence === undefined) throw new Error("expected key sequence");
+    if (claimed) {
+      state.ui.surfaceActivated = { owner: 7, surfaceId: "menu", itemId: "close", index: 0, action: null, inputSeq: sequence, cancelled: false };
+      applyUiEffect(state, "uiActivated", [7]);
+    }
+    equal(runTriggersPhase(state, { programRef: (name) => ref(name) }).some((event) => event.key === "item:0"), !claimed);
+  }
 });
 
 test("an unclaimed activation in the same tick as a claimed press still triggers", () => {

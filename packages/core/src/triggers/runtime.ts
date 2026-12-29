@@ -401,7 +401,7 @@ export function runTriggersPhase(state: GameState, options: TriggerPhaseOptions 
   const claims = state.engine.claims ?? [];
   const activationEntries = state.input.keys.filter((entry) => entry.seq > section.lastKeySeq && !claims.includes(entry.seq) && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound));
   const pointerTarget = activationEntries[0]?.target;
-  const claimedActivation = bootPoll && state.input.keys.some((entry) => claims.includes(entry.seq)
+  const claimedActivation = bootPoll && state.input.keys.some((entry) => state.engine.uiClaims?.includes(entry.seq) === true
     && (entry.action !== "ESC" || entry.resolvedActions.includes("confirm"))
     && isActivationKey(entry.name, entry.action, entry.resolvedActions, unbound));
   const key = (bootPoll && heldActivation && !claimedActivation) || activationEntries.length > 0;
