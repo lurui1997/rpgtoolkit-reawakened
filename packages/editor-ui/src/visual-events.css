@@ -10,6 +10,14 @@
 .tkr-visual-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin-block: 0.25rem; }
 .tkr-visual-field small, .tkr-visual-note { color: var(--tkr-fg-muted, inherit); opacity: 0.8; font-size: 0.85em; overflow-wrap: anywhere; }
 .tkr-visual-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-block: 0.25rem; }
+.tkr-visual-actions button[aria-disabled="true"] { opacity: 0.6; }
+.tkr-visual-actions button[aria-disabled="true"] + .tkr-visually-hidden {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.tkr-visual-actions button[aria-disabled="true"]:focus + .tkr-visually-hidden {
+  position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; white-space: normal;
+  flex-basis: 100%;
+}
 .tkr-visual-code { background: color-mix(in srgb, currentColor 8%, transparent); padding: 0.25rem; }
 .tkr-visual-layout-body { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; }
 .tkr-visual-layout-list { flex: 1 1 8rem; min-inline-size: 0; max-height: 12rem; overflow: auto; border: 1px solid currentColor; padding: 0.25rem; }

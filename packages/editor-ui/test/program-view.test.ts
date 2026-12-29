@@ -1392,9 +1392,9 @@ test("cards reorder only beside another card, insert before a chosen card, and k
   const s = await setup({ content: source });
   show(s);
   await act(() => named(s.el, "Visual events").click());
-  equal(ariaButton(s.el, "Move Delay up").disabled, true);
-  equal(ariaButton(s.el, "Move Delay down").disabled, true, "handwritten code lies between");
-  equal(ariaButton(s.el, "Move Wait for key up").disabled, true);
+  equal(ariaButton(s.el, "Move Delay up").getAttribute("aria-disabled"), "true");
+  equal(ariaButton(s.el, "Move Delay down").getAttribute("aria-disabled"), "true", "handwritten code lies between");
+  equal(ariaButton(s.el, "Move Wait for key up").getAttribute("aria-disabled"), "true");
   await act(() => ariaButton(s.el, "Move Wait for key down").click());
   await settled();
   equal(textOf(s), source.replace('wait()\nbitmap("a.png")\n', 'bitmap("a.png")\nwait()\n'));
@@ -1989,10 +1989,14 @@ test("#5441 unequal card lengths disable both move buttons and palette commands 
       match(button.title, /same number of lines/);
       const reason = document.getElementById(button.getAttribute("aria-describedby")!);
       equal(reason?.textContent, button.title);
+      equal(button.tabIndex, 0, "disabled control remains in keyboard tab order");
       await act(() => button.focus());
       equal(document.activeElement, button, "keyboard users can reach the reason");
+      await key(button, { key: "Enter" });
+      await key(button, { key: " " });
       await act(() => button.click());
       equal(textOf(s), 'mwin("A")\nwait()\nmwincls()\ndelay(1)\nwait()\n');
+      deepEqual(alerts(s.el), [], "disabled activation never dispatches a refused move");
       await act(() => card(index).querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea")!.focus());
       const palette = command(`Visual events: Move card ${direction}`);
       equal(palette.disabled, true);
