@@ -77,6 +77,12 @@ test("check: a warning with an autofix is a schema-valid diagnostic and does not
   strictEqual(warning.severity, "warning");
 });
 
+test("check: the bundled BASIC DEMO programs have no warnings", () => {
+  const demo = join(here, "..", "..", "..", "content", "basic-demo", "opening", "files");
+  const { result } = json(["check", demo]);
+  deepEqual(result.diagnostics.filter((item) => item.severity === "warning"), []);
+});
+
 test("check: a program that uses `this` is content, never an internal error", () => {
   const { run, result } = json(["check", tree({ "obj.prg": "same = context == this\n" })]);
   strictEqual(run.code, 0, stableStringify(result));

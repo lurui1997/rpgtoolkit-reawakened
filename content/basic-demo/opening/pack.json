@@ -2934,8 +2934,8 @@
     },
     {
       "path": "Prg/boss-darren-win.prg",
-      "bytes": 595,
-      "sha256": "0bc6a078fb15ca6de7a6be80406b84aad83adbd419cf7e35a889d1ad92abc763",
+      "bytes": 592,
+      "sha256": "1f0b9bd86b12444fe60f3328cf1447e52332ff4f321a306ff4e9a25cfa474f5b",
       "purpose": "Darren boss win handler awarding the mascot trophy.",
       "source": "authored-programs"
     },
@@ -2969,15 +2969,15 @@
     },
     {
       "path": "Prg/destiny.prg",
-      "bytes": 1489,
-      "sha256": "3b534d31a940629b84605b95b371390d73c6b845adfae31011bb07f44ebf37e4",
+      "bytes": 1486,
+      "sha256": "94be4508dfc4746e91b3efd0b616c368c2ad06d4d72ceec8c2689b2006174969",
       "purpose": "Destiny's town briefing and stage reminders.",
       "source": "authored-programs"
     },
     {
       "path": "Prg/display-case.prg",
-      "bytes": 1329,
-      "sha256": "18501391fda9ec2c194d2b4261fc78845ead48445b005ba2f1882e747c1b64d4",
+      "bytes": 1328,
+      "sha256": "d13820e6751faa6c755b93755cd049c03d25489b1950221fff5d9cc3956f5aa3",
       "purpose": "School display case interaction and Scope Creep ending.",
       "source": "authored-programs"
     },
@@ -3095,8 +3095,8 @@
     },
     {
       "path": "Prg/game-menu.prg",
-      "bytes": 31492,
-      "sha256": "e9ff717ecd1d030062b0b326c21421ee3db1c0450de7ed33df0503b48b79b2bd",
+      "bytes": 31490,
+      "sha256": "71cd8c12e333a8fc49a6f42d146828fdf68427dc277cb9ab3b2071acde771a3c",
       "purpose": "Rowan's phone: the game menu with messages, quests, party, items, equipment, saves and settings.",
       "source": "authored-programs"
     },
@@ -3130,8 +3130,8 @@
     },
     {
       "path": "Prg/home-enter.prg",
-      "bytes": 2146,
-      "sha256": "a700cabd88ba1cd4b9502f4f5e92c7a3b0cc887817d1b8d3dd9d5d7fe13e6945",
+      "bytes": 2134,
+      "sha256": "838d17cf8d787c6cca4d77f3b008e35184db75575462442e20428e355530b870",
       "purpose": "The opening: starting gear, supplies, Destiny's message, and main objective.",
       "source": "authored-programs"
     },
@@ -3144,8 +3144,8 @@
     },
     {
       "path": "Prg/pip-recruit.prg",
-      "bytes": 684,
-      "sha256": "659532989e6e9421b18f8c5e64078869303af3ac4880f6035011749afab59c40",
+      "bytes": 683,
+      "sha256": "8076baeb30d9c54f9b777c3725773fbd3bb5511994d61540b096b4a3bbac2ab6",
       "purpose": "Pip joins the party before the clubhouse guard battle.",
       "source": "authored-programs"
     },
@@ -3172,8 +3172,8 @@
     },
     {
       "path": "Prg/town-enter.prg",
-      "bytes": 179,
-      "sha256": "8f784e0fe5ac0a3ebd5955fe7924a79d2361d63f79923f685e9e539ee87fd1bf",
+      "bytes": 178,
+      "sha256": "71e64d4415bd11479b16ed1e27396404c65297bb1f7cf157e1c6e30ab3a6eb4d",
       "purpose": "Hometown enter program.",
       "source": "authored-programs"
     },
@@ -3270,52 +3270,52 @@
       "meaning": "How many phone messages exist."
     },
     {
-      "key": "phone_msg_1_from$",
+      "key": "phone_msg_1_from",
       "type": "string",
       "meaning": "The sender of phone message 1."
     },
     {
-      "key": "phone_msg_1_text$",
+      "key": "phone_msg_1_text",
       "type": "string",
       "meaning": "The text of phone message 1."
     },
     {
-      "key": "phone_msg_2_from$",
+      "key": "phone_msg_2_from",
       "type": "string",
       "meaning": "The sender of phone message 2."
     },
     {
-      "key": "phone_msg_2_text$",
+      "key": "phone_msg_2_text",
       "type": "string",
       "meaning": "The text of phone message 2."
     },
     {
-      "key": "phone_msg_3_from$",
+      "key": "phone_msg_3_from",
       "type": "string",
       "meaning": "The sender of phone message 3."
     },
     {
-      "key": "phone_msg_3_text$",
+      "key": "phone_msg_3_text",
       "type": "string",
       "meaning": "The text of phone message 3."
     },
     {
-      "key": "phone_msg_4_from$",
+      "key": "phone_msg_4_from",
       "type": "string",
       "meaning": "The sender of phone message 4."
     },
     {
-      "key": "phone_msg_4_text$",
+      "key": "phone_msg_4_text",
       "type": "string",
       "meaning": "The text of phone message 4."
     },
     {
-      "key": "phone_msg_5_from$",
+      "key": "phone_msg_5_from",
       "type": "string",
       "meaning": "The sender of phone message 5."
     },
     {
-      "key": "phone_msg_5_text$",
+      "key": "phone_msg_5_text",
       "type": "string",
       "meaning": "The text of phone message 5."
     },
@@ -3325,12 +3325,12 @@
       "meaning": "0 unset, 1 opening, 2 briefed, 3 mascot recovered, 4 returned/complete."
     },
     {
-      "key": "quest_main_title$",
+      "key": "quest_main_title",
       "type": "string",
       "meaning": "A short title for the main objective."
     },
     {
-      "key": "quest_main_objective$",
+      "key": "quest_main_objective",
       "type": "string",
       "meaning": "The next step in plain language."
     },

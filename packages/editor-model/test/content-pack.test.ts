@@ -614,7 +614,7 @@ test("creating the Demo writes its board, character and items, sets the start in
   const lunch = readItem(new BinaryReader(host.bytesOf("Item/packed-lunch.itm") ?? new Uint8Array()));
   ok(lunch.ok);
   if (lunch.ok) deepEqual([lunch.value.menuUsable, lunch.value.battleUsable, lunch.value.menuUseHp, lunch.value.battleUseHp], [1, 1, 20, 20]);
-  equal(utf8Decode(host.bytesOf("Prg/home-enter.prg") ?? new Uint8Array()).includes("phone_msg_1_text$"), true);
+  equal(utf8Decode(host.bytesOf("Prg/home-enter.prg") ?? new Uint8Array()).includes("phone_msg_1_text"), true);
   ok(host.bytesOf("Notices/basic-demo-opening.md") !== undefined, "the notice travels with the game");
 
   const blank = createMemoryPlatformServices({ files: {} });
