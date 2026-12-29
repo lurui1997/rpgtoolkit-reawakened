@@ -59,11 +59,11 @@ These are ordinary global script variables, so a save stores them with the rest 
 | `demo_lunch_given` | number | `1` once Mum has handed over the Packed Lunch. |
 | `demo_mum_chats` | number | How many optional banter lines Mum has said, so she does not repeat until the bank runs out. |
 | `phone_msg_count` | number | How many phone messages exist; message `n` uses the next two keys. |
-| `phone_msg_<n>_from$` | string | The sender of message `n` (`Destiny` for message 1). |
-| `phone_msg_<n>_text$` | string | The text of message `n`. |
+| `phone_msg_<n>_from` | string | The sender of message `n` (`Destiny` for message 1). |
+| `phone_msg_<n>_text` | string | The text of message `n`. |
 | `quest_main_stage` | number | `0` no objective yet, `1` the objective Destiny gives in the opening. Later stories use higher values. |
-| `quest_main_title$` | string | A short title for the main objective. |
-| `quest_main_objective$` | string | The next step in plain language, as the phone's Quests screen shows it. |
+| `quest_main_title` | string | A short title for the main objective. |
+| `quest_main_objective` | string | The next step in plain language, as the phone's Quests screen shows it. |
 
 The same keys are listed in the pack's `state` field so tools can read them without parsing this page.
 
