@@ -686,6 +686,11 @@ function coveredLines(region: EditableVisualEvent): number {
   return 2 + region.body.split("\n").length - (region.body.endsWith("\n") ? 1 : 0);
 }
 
+/** Whether two supported cards can swap without changing their line endings. */
+export function visualEventSwapAvailability(first: EditableVisualEvent, second: EditableVisualEvent): true | string {
+  return coveredLines(first) === coveredLines(second) || "Only cards with the same number of lines can swap places: line endings stay with their line, so a multi-line body would change.";
+}
+
 /** Swap a card with its neighbour inside one contiguous run of supported cards; opaque source is never crossed. */
 export function reorderVisualEvent(projection: VisualProgramProjection, from: number, direction: "up" | "down"): VisualEventEditResult {
   const blocked = refusal(projection);
@@ -698,12 +703,10 @@ export function reorderVisualEvent(projection: VisualProgramProjection, from: nu
   }
   const first = direction === "up" ? neighbour : card;
   const second = direction === "up" ? card : neighbour;
+  const availability = visualEventSwapAvailability(first, second);
+  if (availability !== true) return { ok: false, reason: availability };
   const firstText = projection.source.slice(first.from, first.to);
   const secondText = projection.source.slice(second.from, second.to);
-  // Line endings belong to their line, so a swap keeps them only when both cards cover the same number of lines.
-  if (coveredLines(first) !== coveredLines(second)) {
-    return { ok: false, reason: "Only cards with the same number of lines can swap places: line endings stay with their line, so a multi-line body would change." };
-  }
   // Only the last statement of a program may lack its line break; it keeps that property in its new position.
   const replacement = secondText.endsWith("\n") ? secondText + firstText : `${secondText}\n${firstText.slice(0, -1)}`;
   return { ok: true, edit: { from: first.from, to: second.to, text: replacement } };

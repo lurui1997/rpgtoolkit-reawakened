@@ -1979,6 +1979,25 @@ test("#3748 the palette lists the visual events commands once, and card commands
   } finally { stop(); }
 });
 
+test("#5441 unequal card lengths disable both move buttons and palette commands with the same reason", async () => {
+  const s = await setup({ content: 'mwin("A")\nwait()\nmwincls()\ndelay(1)\nwait()\n' });
+  const { stop, card, command } = await visualPalette(s);
+  try {
+    for (const [index, direction] of [[0, "down"], [1, "up"]] as const) {
+      const button = card(index).querySelector<HTMLButtonElement>(`[data-command="program.visual.reorderEvent.${direction}"]`)!;
+      equal(button.disabled, true);
+      match(button.title, /same number of lines/);
+      await act(() => card(index).querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea")!.focus());
+      const palette = command(`Visual events: Move card ${direction}`);
+      equal(palette.disabled, true);
+      equal(palette.disabledReason, button.title);
+    }
+    const compatible = card(1).querySelector<HTMLButtonElement>('[data-command="program.visual.reorderEvent.down"]')!;
+    equal(compatible.disabled, false, "equal-length neighbours remain movable");
+    equal(command("Visual events: Move card down").disabled, undefined);
+  } finally { stop(); }
+});
+
 test("#3748 a card's own buttons act on that card whatever the palette has selected", async () => {
   const s = await setup({ content: 'giveitem("a.itm")\ngiveitem("b.itm")\n' });
   const { stop, card } = await visualPalette(s);

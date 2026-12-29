@@ -5,6 +5,7 @@ import {
   applyVisualEventAction,
   placedVisualEvents,
   projectVisualProgram,
+  visualEventSwapAvailability,
   VISUAL_EVENT_COMMAND_SET,
   VISUAL_EVENT_COMMANDS,
   VISUAL_EVENT_TEMPLATES,
@@ -703,9 +704,11 @@ export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, 
     setSelected(key);
     setChosen(key);
   };
-  const supported = (index: number): boolean => {
-    const region = regions[index];
-    return region !== undefined && region.type !== "opaque";
+  const canSwap = (card: EditableVisualEvent, index: number): true | string => {
+    const neighbour = regions[index];
+    return neighbour === undefined || neighbour.type === "opaque"
+      ? "Only neighbouring supported commands can swap; code the builder does not edit stays where it is."
+      : visualEventSwapAvailability(card, neighbour);
   };
   const fileFor = (name: string, field: VisualEventField): NonNullable<VisualEventCommandContext["card"]>["file"] => {
     const asset = field.asset;
@@ -734,8 +737,8 @@ export function VisualEventPane({ source, readOnly, error, onAction, pickAsset, 
       readOnly,
       shown,
       card: region === undefined || region.type === "opaque" ? null : {
-        canMoveUp: supported(index - 1),
-        canMoveDown: supported(index + 1),
+        canMoveUp: canSwap(region, index - 1),
+        canMoveDown: canSwap(region, index + 1),
         move: (direction) => dispatch({ type: "reorder", from: region.from, direction }),
         remove: () => dispatch({ type: "delete", from: region.from }),
         file: fileField === -1 ? null : fileFor(fieldKey(keys[index]!, fileField), template!.fields[fileField]!),
