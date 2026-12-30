@@ -447,6 +447,53 @@ test("a promoted surface confirmation cannot also be read by Get", () => {
   equal(state.vm.globals.other, "A");
   equal(state.vm.globals.second, 0);
 });
+test("host-only observations preserve controller batch boundaries before the tick", () => {
+  for (const split of [0, 1, 2]) {
+    const capture = captureState();
+    const engine = programEngine([
+      'uiBegin("title", "menu", 0, 0, 16, 16)', 'uiItem("First")', 'uiItem("Second")', 'uiEnd()',
+      'sleep(1)', 'selected = uiActivated()', 'end()',
+    ].join("\n"), [capture.registration]);
+    engine.advance(1, []);
+    const navigation = { tick: 1, event: { kind: "host.gamepads" as const, devices: [{ device: 1, axes: { x: 0, y: 0 }, buttons: 1 << 13 }] } };
+    const features = { tick: 1, event: { kind: "host.features" as const, features: { touch: false, pointer: "fine" as const, keyboard: true, gamepad: true, haptics: false, orientation: "landscape" as const } } };
+    const confirm = { tick: 1, event: { kind: "host.gamepads" as const, devices: [
+      { device: 0, axes: { x: 0, y: 0 }, buttons: 1 },
+      { device: 1, axes: { x: 0, y: 0 }, buttons: 1 << 13 },
+    ] } };
+    if (split === 2) {
+      engine.advance(0, [navigation]);
+      engine.advance(0, [features]);
+      engine.advance(1, [confirm]);
+    } else if (split === 1) {
+      engine.advance(0, [navigation]);
+      engine.advance(1, [features, confirm]);
+    } else {
+      engine.advance(1, [navigation, features, confirm]);
+    }
+    const state = capture.state();
+    if (state === undefined) throw new Error("expected captured game state");
+    equal(state.vm.globals.selected, 1, `split=${split}`);
+  }
+});
+test("a staged controller confirmation survives focus loss before the tick", () => {
+  const capture = captureState();
+  const engine = programEngine([
+    'uiBegin("title", "menu", 0, 0, 16, 16)', 'uiItem("First")', 'uiEnd()',
+    'sleep(1)', 'selected = uiActivated()', 'end()',
+  ].join("\n"), [capture.registration]);
+  engine.advance(1, []);
+  const paused = engine.advance(1, [
+    { tick: 1, event: { kind: "host.gamepads", devices: [{ device: 0, axes: { x: 0, y: 0 }, buttons: 1 }] } },
+    { tick: 1, event: { kind: "focus", state: "lost" } },
+  ]);
+  equal(paused.ticksRun, 0);
+  engine.advance(0, [{ tick: 1, event: { kind: "focus", state: "gained" } }]);
+  engine.advance(1, []);
+  const state = capture.state();
+  if (state === undefined) throw new Error("expected captured game state");
+  equal(state.vm.globals.selected, 0);
+});
 test("a controller snapshot is routed before a later pointer click", () => {
   const capture = captureState();
   const engine = programEngine([

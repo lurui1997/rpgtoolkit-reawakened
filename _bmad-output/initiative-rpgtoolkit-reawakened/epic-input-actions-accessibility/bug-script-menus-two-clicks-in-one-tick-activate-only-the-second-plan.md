@@ -33,6 +33,7 @@ context: []
 - UI schema 11 changes canonical state hashes and save lengths. The battle-script, media-package, Epic 8, battle-save and Save/Load goldens were recorded through their owning single-case commands. Epic 8 changed only state hashes; Save/Load changed only state hashes and save length.
 - The closing baseline and ledger remain unrecorded: its CLI runs every full 600-tick game at three batch sizes, with no scene selector. A full closing record is prohibited by the fast-check instruction; do not merge until its owner runs and reviews `pnpm closing:record` and verifies `pnpm closing`.
 - Independent review found that a queued index could reach a replacement menu, mixed gamepad and pointer input could be reordered, promoted claims could leak through `Get()`, and restore accepted nonpositive claim sequences. The implementation now remaps claims by item identity or discards them on surface replacement, drains controller batches before other inputs, reserves promoted claims, and rejects invalid sequences. Regression tests reproduce all four failures and exercise a real save/load continuation.
+- A follow-up review found pre-tick host observations could combine controller batches across a host-features event. Once a controller snapshot is staged, later non-controller observations are deferred to the input phase so batches drain in order; focus loss also flushes a staged batch. Tests cover one-call and split zero-tick deliveries and focus loss.
 
 ## Verification
 

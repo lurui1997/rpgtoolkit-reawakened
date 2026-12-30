@@ -5190,7 +5190,7 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
         if (state.engine.video?.reqId === record.event.reqId) state.engine.video = { ...state.engine.video, ended: true };
         consumed.push(record);
       } else if (record.event.kind === "focus") {
-        if (record.event.state === "lost" && deferred.length > 0 && state.engine.openTick === undefined) {
+        if (record.event.state === "lost" && (deferred.length > 0 || state.input.pendingGamepads.length > 0) && state.engine.openTick === undefined) {
           const priorActivation = state.ui.surfaceActivated;
           const priorCancellation = state.ui.surfaceCancelled;
           const priorCancellationSeq = state.ui.surfaceCancelledSeq;
@@ -5222,7 +5222,8 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
         consumed.push(record);
       } else if (!inputFocused && hasPointerRecord && (record.event.kind === "host.display" || record.event.kind === "pointer")) {
         deferred.push(record);
-      } else if (hasPointerRecord || deferred.length > 0) {
+      } else if (hasPointerRecord || deferred.length > 0 ||
+          (state.input.pendingGamepads.length > 0 && record.event.kind !== "gamepad" && record.event.kind !== "host.gamepads")) {
         deferred.push(record);
       } else if (applyHostStateEvent(record.event)) {
         consumed.push(record);
