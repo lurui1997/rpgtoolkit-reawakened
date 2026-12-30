@@ -15,6 +15,7 @@ export type ParsedArgs = {
   /** Whether `--dialect` was given; `check` treats an unstated dialect as unknown (TOOL-3 assessment). */
   readonly dialectGiven: boolean;
   readonly project: string | null;
+  readonly startups: readonly string[];
   readonly strict: boolean;
   readonly name: string;
   readonly reporter: "spec" | "junit" | "json";
@@ -63,6 +64,7 @@ export function parseArgs(argv: readonly string[]): { readonly ok: true; readonl
   let dialect: "tk3" | "tk2" = "tk3";
   let dialectGiven = false;
   let project: string | null = null;
+  const startups: string[] = [];
   let strict = true;
   let name = "";
   let reporter: "spec" | "junit" | "json" = "spec";
@@ -89,6 +91,12 @@ export function parseArgs(argv: readonly string[]): { readonly ok: true; readonl
         return { ok: false, message: "--project requires one .gam path for check", subcommand, attemptedSubcommand: subcommand };
       }
       project = value;
+    } else if (arg === "--startup" || arg.startsWith("--startup=")) {
+      const value = arg === "--startup" ? args[++index] : arg.slice("--startup=".length);
+      if (subcommand !== "check" || value === undefined || value === "" || value.startsWith("-") || !/\.prg$/i.test(value)) {
+        return { ok: false, message: "--startup requires a .prg path for check", subcommand, attemptedSubcommand: subcommand };
+      }
+      startups.push(value);
     } else if (arg === "--dialect") {
       const value = args[index + 1];
       if (value !== "tk3" && value !== "tk2") return { ok: false, message: "--dialect must be tk3 or tk2", subcommand, attemptedSubcommand: subcommand };
@@ -132,8 +140,8 @@ export function parseArgs(argv: readonly string[]): { readonly ok: true; readonl
     paths.push(".");
   }
 
-  if (project !== null && (paths.length > 0 || dialectGiven)) {
-    return { ok: false, message: "--project cannot be combined with source paths or --dialect", subcommand, attemptedSubcommand: subcommand };
+  if (project !== null && (paths.length > 0 || dialectGiven || startups.length > 0)) {
+    return { ok: false, message: "--project cannot be combined with source paths, --dialect or --startup", subcommand, attemptedSubcommand: subcommand };
   }
   if (paths.length === 0 && project === null && subcommand !== "test" && subcommand !== "docs") {
     return { ok: false, message: `tkr script ${subcommand}: at least one path is required`, subcommand, attemptedSubcommand: subcommand };
@@ -150,6 +158,7 @@ export function parseArgs(argv: readonly string[]): { readonly ok: true; readonl
       dialect,
       dialectGiven,
       project,
+      startups,
       strict,
       name,
       reporter,

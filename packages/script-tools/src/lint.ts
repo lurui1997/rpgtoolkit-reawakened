@@ -12,7 +12,7 @@
  * ignored findings.
  */
 
-import { commandDocumentation, foldAscii, HOST_METHOD_NAMES, type ResolvedPlugin } from "@tk-reawakened/core";
+import { commandDocumentation, foldAscii, HOST_METHOD_NAMES, truthy, type ResolvedPlugin } from "@tk-reawakened/core";
 import { legacyFixes } from "./fixes.ts";
 import { formatSource } from "./format.ts";
 import {
@@ -220,6 +220,8 @@ export type LintOptions = {
   readonly resolveIncludes?: boolean;
   /** Report index findings only for each indexed program's own source unit. */
   readonly ownUnitsOnly?: boolean;
+  /** Use indexed startup programs only as context, not as lint targets. */
+  readonly contextOnlyStartups?: boolean;
   /**
    * The source dialect, when the caller knows it (a `--dialect` argument or the
    * project). A program reference's own `dialect` wins. Without either, the rules
@@ -346,7 +348,7 @@ function ruleOf(id: RuleId): RuleDefinition {
   return rule;
 }
 
-function rulesFor(program: IndexProgram, catalogue: Catalogue, options: LintOptions, boundSites: ReadonlySet<string>): Diagnostic[] {
+function rulesFor(program: IndexProgram, catalogue: Catalogue, options: LintOptions, boundSites: ReadonlySet<string>, startupCallables: ReadonlySet<string>): Diagnostic[] {
   const found: Diagnostic[] = [];
   const unknown = ruleOf("lint/unknown-command");
   const arity = ruleOf("lint/command-arity");
@@ -371,7 +373,7 @@ function rulesFor(program: IndexProgram, catalogue: Catalogue, options: LintOpti
     if (options.ownUnitsOnly && call.pos.file !== program.key) continue;
     if (call.file !== null) continue;
     const name = foldAscii(call.name);
-    if (declared.has(name) || catalogue.byName.has(name) || callableVariables.has(name) ||
+    if (declared.has(name) || catalogue.byName.has(name) || callableVariables.has(name) || startupCallables.has(name) ||
         (foldAscii(program.name).endsWith(".spec.prg") && Object.hasOwn(SPEC_NAMES, name))) continue;
     // A bare identifier statement lowers to a zero-argument call; a missing name is
     // the only fact the index has, so the rule states exactly that.
@@ -718,11 +720,64 @@ export function lint(document: IndexDocument, options: LintOptions): LintResult 
   const projectMentions = facts !== null && "mentions" in facts ? facts.mentions : null;
   const reportedFunctions = new Set<string>();
   const programKeys = new Set(document.programs.map((program) => program.key));
+  const startupCallables = new Set<string>();
+  const startupGlobals = new Set<string>();
+  for (const program of document.programs) {
+    if (program.startup.length === 0 || program.diagnostics.length > 0) continue;
+    const unit = parsedOf(program)?.units[0];
+    if (unit === undefined) continue;
+    const locals = new Set<string>();
+    let autoLocal: boolean | null = false;
+    for (const statement of unit.ast.statements) {
+      if (statement.kind !== "expr") {
+        forEachExpression([statement], (expr) => {
+          if (expr.kind === "decl" && expr.scope === "local") locals.add(foldAscii(expr.name));
+          if (expr.kind === "call" && foldAscii(expr.name) === "autolocal") autoLocal = null;
+        }, false);
+        continue;
+      }
+      const expr = statement.expr;
+      if (expr.kind === "call" && expr.file === undefined && foldAscii(expr.name) === "autolocal") {
+        const argument = expr.args[0];
+        autoLocal = argument?.kind === "literal" ? truthy(argument.value) : null;
+        continue;
+      }
+      if (expr.kind === "decl") {
+        if (expr.scope === "local") locals.add(foldAscii(expr.name));
+        else startupGlobals.add(foldAscii(expr.name));
+        continue;
+      }
+      if (expr.kind !== "assign" || (expr.target.kind !== "variable" && expr.target.kind !== "decl")) continue;
+      const target = expr.target;
+      const name = foldAscii(target.name);
+      if (target.scope === "local") {
+        locals.add(name);
+        continue;
+      }
+      if (target.scope === null && (locals.has(name) || (autoLocal !== false && !startupGlobals.has(name)))) {
+        if (autoLocal === true) locals.add(name);
+        continue;
+      }
+      startupGlobals.add(name);
+      if (expr.operator === "=" && expr.value.kind === "lambda") startupCallables.add(name);
+      else if (expr.operator !== "=" || ["literal", "binary", "unary", "postfix", "object", "construct"].includes(expr.value.kind)) startupCallables.delete(name);
+    }
+  }
 
   for (const program of document.programs) {
+    if (options.contextOnlyStartups && program.startup.length > 0) continue;
     const parsed = parsedOf(program);
     const bound = parsed === undefined ? { sites: new Set<string>(), assigned: new Set<string>() } : boundCallSites(parsed.units, FOLDED_HOST_METHODS);
-    for (const found of rulesFor(program, catalogue, options, bound.sites)) emit(found, program.name);
+    if (parsed !== undefined && startupCallables.size > 0) {
+      for (const unit of parsed.units) for (const scope of scopesOf(unit)) {
+        forEachExpression(scope.body, (expr) => {
+          if (expr.kind === "call" && expr.file === undefined && startupCallables.has(foldAscii(expr.name))) {
+            bound.sites.add(siteKey(siteOf(unit, expr)));
+          }
+        }, false);
+      }
+    }
+    for (const found of rulesFor(program, catalogue, options, bound.sites, startupCallables)) emit(found, program.name);
     const source = options.sources?.[program.name];
     if (source !== undefined) for (const found of dialectDiagnostics(source)) emit(found, program.name);
 
