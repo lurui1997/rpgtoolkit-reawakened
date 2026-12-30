@@ -1221,9 +1221,26 @@ export function createDocumentWorkspace(options: WorkspaceOptions): DocumentWork
         if (!discarded.ok) return discarded;
         return discarded;
       }
+      const pendingEdits = pendingEditsOf(document);
+      const hadDraftBeforeRevert = pendingEdits.holdsDraft();
+      const draftRevisionBeforeRevert = pendingEdits.draftRevision();
       const reverted = await document.revert(head);
       if (!reverted.ok) return { ok: false, reason: "failed", failure: reverted.failure };
-      await pendingEditsOf(document).settle("revert");
+      const newerDraftArrived = pendingEdits.draftRevision() !== draftRevisionBeforeRevert
+        || (!hadDraftBeforeRevert && pendingEdits.holdsDraft());
+      if (newerDraftArrived) {
+        return {
+          ok: false,
+          reason: "failed",
+          failure: {
+            document: document.identity.path,
+            kind: "changed",
+            code: null,
+            message: "A newer field draft was entered while Revert was reading the file; newer work was kept.",
+          },
+        };
+      }
+      await pendingEdits.settle("revert");
       return reverted;
     },
     saveCopy,

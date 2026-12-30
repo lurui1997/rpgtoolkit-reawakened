@@ -43,6 +43,8 @@ export interface PendingEditWork {
   refusal?(reason: SettleReason | undefined): string | null;
   /** Whether the view holds text the document does not (typed but not yet applied), so closing or reverting must ask first. */
   holdsDraft?(): boolean;
+  /** Monotonic counter incremented when the view stages newer draft text, so a concurrent revert does not erase it. */
+  draftRevision?(): number;
   /**
    * Stop (`true`) or allow (`false`) the author starting new text in this view. A host that saves asynchronously locks the
    * view before it asks for the settlement and unlocks it once the save is over, so text cannot appear between what the
@@ -61,6 +63,8 @@ export interface PendingEdits {
   settle(reason?: SettleReason): Promise<SettleOutcome>;
   /** Whether any registered view holds text the document does not. */
   holdsDraft(): boolean;
+  /** Combined draft revision across registered views; increases when newer draft text is staged. */
+  draftRevision(): number;
   /** Lock or unlock every registered view's text entry (see `PendingEditWork.lock`). */
   lock(locked: boolean): void;
 }
@@ -78,6 +82,7 @@ export function createPendingEdits(): PendingEdits {
   let locked = false;
   const busy = (): boolean => [...works].some((work) => work.busy());
   const holdsDraft = (): boolean => [...works].some((work) => work.holdsDraft?.() === true);
+  const draftRevision = (): number => [...works].reduce((sum, work) => sum + (work.draftRevision?.() ?? 0), 0);
   return {
     register(work) {
       works.add(work);
@@ -86,6 +91,7 @@ export function createPendingEdits(): PendingEdits {
     },
     busy,
     holdsDraft,
+    draftRevision,
     lock(next) {
       if (next === locked) return;
       locked = next;
