@@ -828,6 +828,7 @@ test("undo after point removal quarantines the draft instead of moving it to ano
     await act(() => [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
     await act(async () => { await setImmediate(); });
     deepEqual(s.host.bytesOf(path), initialBytes, "save refuses the unplaced draft");
+    ok(s.el.textContent?.includes("Nothing was saved:"), "save reports that the draft blocked it");
     await act(() => graphics.querySelector<HTMLButtonElement>(".tkr-discard-text")!.click());
     await act(() => {
       x(3).value = "0";
@@ -845,7 +846,68 @@ test("undo after point removal quarantines the draft instead of moving it to ano
   }
 });
 
-test("a queued no-op removal does not shift an unfinished draft", async () => {
+test("undo during another polygon acknowledgement does not move or save a draft", async () => {
+  const path = "Chrs/undo-during-other-polygon.tem";
+  const s = await setup("character", path, exampleCharacter());
+  const original = s.doc.getSnapshot().vectorBases![1]!.points.map((point) => ({ ...point }));
+  const { handle, graphics } = await showActivation(s);
+  const field = (number: number): HTMLInputElement => {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`)!;
+    return graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`)!;
+  };
+  const button = (name: string): HTMLButtonElement => [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === name)!;
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  const apply = s.doc.apply.bind(s.doc);
+  try {
+    await act(() => {
+      field(3).focus();
+      field(3).value = "";
+      field(3).dispatchEvent(new Event("input", { bubbles: true }));
+      field(3).blur();
+      button("Remove point 1").click();
+    });
+    await act(async () => { await setImmediate(); });
+    equal(field(2).value, "");
+    replaceApply(s.doc, async (command) => {
+      const result = apply(command);
+      if (command.type === "set-sprite-bases") { started.resolve(); await gate.promise; }
+      return result;
+    });
+    await act(() => {
+      button("Collision polygon").click();
+      field(1).value = "42";
+      field(1).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await started.promise;
+    await act(() => {
+      ok(s.doc.undo().ok, "undo the collision edit");
+      ok(s.doc.undo().ok, "undo the activation removal");
+      button("Activation polygon").click();
+    });
+    gate.resolve();
+    await act(async () => { await setImmediate(); });
+    equal(field(2).value, String(original[1]!.x), "the draft does not move to the restored point");
+    ok([...graphics.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("unplaced coordinate")));
+    let saves = 0;
+    const save = s.doc.save.bind(s.doc);
+    s.doc.save = async () => { saves += 1; return save(); };
+    await act(() => {
+      field(2).value = "0";
+      field(2).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await setImmediate(); });
+    await act(() => [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Save")!.click());
+    await act(async () => { await setImmediate(); });
+    equal(saves, 0, "an unplaced draft refuses the host save");
+  } finally {
+    gate.resolve();
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
+test("an external point shift during a queued no-op leaves the draft unplaced", async () => {
   const s = await setup("character", "Chrs/noop-remove-draft.tem", exampleCharacter());
   const initialBytes = s.host.bytesOf("Chrs/noop-remove-draft.tem");
   const apply = s.doc.apply.bind(s.doc);
@@ -880,13 +942,14 @@ test("a queued no-op removal does not shift an unfinished draft", async () => {
       x(2).dispatchEvent(new Event("input", { bubbles: true }));
       [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove point 1")!.click();
       const bases = s.doc.getSnapshot().vectorBases!.map((base) => ({ points: [...base.points] }));
-      bases[1] = { points: bases[1]!.points.slice(0, 3) };
+      bases[1] = { points: bases[1]!.points.slice(1) };
       ok(apply({ type: "set-sprite-bases", bases }).ok);
     });
     gate.resolve();
     await act(async () => { await setImmediate(); });
     equal(s.doc.getSnapshot().vectorBases![1]!.points.length, 3);
-    equal(x(2).value, "", "the no-op did not shift the existing draft");
+    ok(x(2).value !== "", "the draft was not transferred to the next point");
+    ok([...graphics.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("unplaced coordinate")));
     await act(() => [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
     await act(async () => { await setImmediate(); });
     deepEqual(s.host.bytesOf("Chrs/noop-remove-draft.tem"), initialBytes, "the retained draft still blocks save");

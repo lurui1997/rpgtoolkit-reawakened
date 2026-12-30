@@ -557,11 +557,13 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
   }, [previewPlaying, preview.frames, preview.delay]);
   const bases = snapshot.vectorBases ?? [];
   const observedPointCounts = useRef(bases.map((base) => base.points.length));
+  const pendingStructureCounts = useRef(new Map<number, number>());
   const pointCounts = bases.map((base) => base.points.length);
   // External structural edits do not identify surviving vertices, so keep drafts unplaced rather than attach them to the wrong point.
-  if (pendingBaseCommands.current === 0) {
+  {
     for (const [key, draft] of pointDrafts.current) {
-      if (!key.startsWith("point:") || observedPointCounts.current[draft.baseIndex] === pointCounts[draft.baseIndex]) continue;
+      if (!key.startsWith("point:") || observedPointCounts.current[draft.baseIndex] === pointCounts[draft.baseIndex]
+        || pendingStructureCounts.current.get(draft.baseIndex) === pointCounts[draft.baseIndex]) continue;
       pointDrafts.current.delete(key);
       appearanceDraftFailures.current.delete(key);
       draftBoxes.current.delete(key);
@@ -575,7 +577,9 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       });
     }
   }
-  observedPointCounts.current = pointCounts;
+  for (let index = 0; index < pointCounts.length; index += 1) {
+    if (pendingStructureCounts.current.get(index) !== pointCounts[index]) observedPointCounts.current[index] = pointCounts[index]!;
+  }
   const baseStructureDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseStructureCount > 0 || pendingBaseStructureCommands.current > 0;
   const baseCoordinatesDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCount > 0 || pendingBaseRemovalCommands.current > 0;
   const baseDraft = useRef(copiedBases(bases));
@@ -685,12 +689,18 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       const committed = copiedBases(doc.getSnapshot().vectorBases ?? []);
       const changed = operation(committed);
       if (removedPoint !== undefined && (changed[removedPoint.baseIndex]?.points.length ?? 0) === (committed[removedPoint.baseIndex]?.points.length ?? 0)) return;
+      const changedStructures = structural ? changed.flatMap((base, index) =>
+        base.points.length !== committed[index]?.points.length ? [index] : []) : [];
+      for (const index of changedStructures) pendingStructureCounts.current.set(index, changed[index]!.points.length);
       const success = await submit(
         { type: "set-sprite-bases", bases: copiedBases(changed) },
         coordinateDraft?.key,
         coordinateDraft?.value,
       );
-      if (structural && success) observedPointCounts.current = (doc.getSnapshot().vectorBases ?? []).map((base) => base.points.length);
+      for (const index of changedStructures) {
+        pendingStructureCounts.current.delete(index);
+        if (success) observedPointCounts.current[index] = changed[index]!.points.length;
+      }
       if (coordinateDraft !== undefined && success) finishPointDraft(coordinateDraft.key, coordinateDraft.sequence);
       if (clearDraftBase !== undefined && success) clearPointDraftsForBase(clearDraftBase);
       if (removedPoint !== undefined && success) {
