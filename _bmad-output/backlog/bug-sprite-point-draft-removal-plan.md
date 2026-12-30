@@ -1,0 +1,22 @@
+---
+title: "Sprite point removal misplaces coordinate drafts"
+ticket: 215
+status: in-review
+---
+
+## Goal
+
+Keep each unfinished coordinate with its polygon point when an earlier point is removed; preserve the existing queued-coordinate behavior.
+
+## Code Map
+
+- `packages/editor-ui/src/sprite-view.tsx`: acknowledge queued polygon edits and track point drafts.
+- `packages/editor-ui/test/sprite-view.test.ts`: exercise delayed and refused edits, removal, and save against the real sprite document and memory host.
+
+## Design Notes
+
+After successful removal, discard drafts on the removed point and shift later draft keys and related refusal state with their points. A refused removal leaves drafts untouched. Saving still refuses unfinished drafts.
+
+## Verification
+
+Run the focused sprite removal, draft, and save cases. The original stale-snapshot regression was also perturbed and failed on the edited coordinate before restoration.

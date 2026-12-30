@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { Options } from "preact";
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal, notDeepEqual, ok } from "node:assert/strict";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { createDocumentIdentity, createPendingEdits, openSpriteDocument, type ApplyResult, type SpriteActorKind, type SpriteCommand, type SpriteDocument } from "@tk-reawakened/editor-model";
 import { createMemoryPlatformServices, type MemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
@@ -678,6 +678,124 @@ test("Remove point rebases on the acknowledged coordinate edit", async () => {
   deepEqual(points.slice(1), original.slice(2), "the queued remove deletes point two from the acknowledged polygon");
   handle.dispose();
   s.el.remove();
+});
+
+test("removing an earlier point retains a later unfinished coordinate draft through save", async () => {
+  const path = "Chrs/remove-point-draft.tem";
+  const s = await setup("character", path, exampleCharacter());
+  const original = s.doc.getSnapshot().vectorBases![1]!.points.map((point) => ({ ...point }));
+  const initialBytes = s.host.bytesOf(path);
+  const apply = s.doc.apply.bind(s.doc);
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  replaceApply(s.doc, async (command) => {
+    if (command.type === "set-sprite-bases") {
+      started.resolve();
+      await gate.promise;
+    }
+    return apply(command);
+  });
+  const { handle, graphics } = await showActivation(s);
+  const pointX = (number: number): HTMLInputElement => {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`);
+    ok(label !== undefined);
+    const field = graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`);
+    ok(field !== null);
+    return field;
+  };
+  try {
+    await act(() => {
+      pointX(3).focus();
+      pointX(3).value = "";
+      pointX(3).dispatchEvent(new Event("input", { bubbles: true }));
+      pointX(3).blur();
+      const remove = [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove point 1");
+      ok(remove !== undefined);
+      remove.click();
+    });
+    await started.promise;
+    gate.resolve();
+    await act(async () => { await setImmediate(); });
+    equal(pointX(2).value, "", "the unfinished draft remains with its surviving point");
+    equal(pointX(3).value, String(original[3]!.x), "the next point does not inherit the draft");
+    await act(() => {
+      const save = [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save");
+      ok(save !== undefined);
+      save.click();
+    });
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.host.bytesOf(path), initialBytes, "save does not write while the draft is incomplete");
+    await act(() => {
+      pointX(2).value = "71";
+      pointX(2).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, [original[1], { ...original[2], x: 71 }, ...original.slice(3)]);
+    await act(() => {
+      const save = [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save");
+      ok(save !== undefined);
+      save.click();
+    });
+    await act(async () => { await setImmediate(); });
+    notDeepEqual(s.host.bytesOf(path), initialBytes, "the corrected geometry was written");
+    deepEqual(s.host.bytesOf(path), s.doc.serialize(), "correcting the draft allows the intended geometry to be saved");
+  } finally {
+    gate.resolve();
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
+test("a refused removal keeps drafts and removing their own point clears them", async () => {
+  const path = "Chrs/remove-draft-refused.tem";
+  const s = await setup("character", path, exampleCharacter());
+  const initialBytes = s.host.bytesOf(path);
+  const original = s.doc.getSnapshot().vectorBases![1]!.points.map((point) => ({ ...point }));
+  const rejection = s.doc.apply({ type: "set-sprite-bases", bases: [] });
+  ok(!rejection.ok);
+  const apply = s.doc.apply.bind(s.doc);
+  let reject = true;
+  replaceApply(s.doc, async (command) => reject && command.type === "set-sprite-bases" ? rejection : apply(command));
+  const { handle, graphics } = await showActivation(s);
+  const pointX = (number: number): HTMLInputElement => {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`);
+    ok(label !== undefined);
+    const field = graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`);
+    ok(field !== null);
+    return field;
+  };
+  const remove = (number: number): void => {
+    const button = [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === `Remove point ${number}`);
+    ok(button !== undefined);
+    button.click();
+  };
+  try {
+    await act(() => {
+      pointX(3).focus();
+      pointX(3).value = "";
+      pointX(3).dispatchEvent(new Event("input", { bubbles: true }));
+      pointX(3).blur();
+      remove(1);
+    });
+    await act(async () => { await setImmediate(); });
+    equal(pointX(3).value, "", "a rejected removal leaves the draft on its original point");
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, original);
+    reject = false;
+    await act(() => remove(3));
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, [original[0], original[1], ...original.slice(3)]);
+    await act(() => {
+      const save = [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save");
+      ok(save !== undefined);
+      save.click();
+    });
+    await act(async () => { await setImmediate(); });
+    notDeepEqual(s.host.bytesOf(path), initialBytes, "the removal was written");
+    deepEqual(s.host.bytesOf(path), s.doc.serialize(), "the removed point's draft no longer blocks save");
+  } finally {
+    handle.dispose();
+    s.el.remove();
+  }
 });
 
 test("deferred double removal waits for fresh point indices", async () => {

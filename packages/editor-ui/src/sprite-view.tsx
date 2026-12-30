@@ -655,6 +655,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     removal = false,
     coordinateDraft?: { readonly key: string; readonly value: string; readonly sequence: number },
     clearDraftBase?: number,
+    removedPoint?: { readonly baseIndex: number; readonly pointIndex: number },
   ): void => {
     queuedBaseEdits.current.push(edit);
     baseDraft.current = edit(baseDraft.current);
@@ -669,6 +670,27 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       );
       if (coordinateDraft !== undefined && success) finishPointDraft(coordinateDraft.key, coordinateDraft.sequence);
       if (clearDraftBase !== undefined && success) clearPointDraftsForBase(clearDraftBase);
+      if (removedPoint !== undefined && success) {
+        const moved = [...pointDrafts.current].filter(([key, draft]) =>
+          draft.baseIndex === removedPoint.baseIndex && Number(key.split(":")[2]) >= removedPoint.pointIndex)
+          .map(([key, draft]) => ({ key, draft, failure: appearanceDraftFailures.current.get(key) }));
+        for (const { key } of moved) {
+          pointDrafts.current.delete(key);
+          appearanceDraftFailures.current.delete(key);
+          draftBoxes.current.delete(key);
+          if (focusedPoint.current === key) focusedPoint.current = null;
+        }
+        for (const { key, draft, failure } of moved) {
+          const [, , indexText, axis] = key.split(":");
+          const index = Number(indexText);
+          if (index === removedPoint.pointIndex || (axis !== "x" && axis !== "y")) continue;
+          const nextKey = pointDraftKey(removedPoint.baseIndex, index - 1, axis);
+          pointDrafts.current.set(nextKey, draft);
+          if (failure !== undefined) appearanceDraftFailures.current.set(nextKey, failure);
+          const box = document.getElementById(`${formId}-${axis}-${index - 1}`);
+          if (box instanceof HTMLElement) draftBoxes.current.set(nextKey, box);
+        }
+      }
     }, structural, removal);
   };
   const setDraft = (key: string, value: string): void => {
@@ -817,7 +839,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       if (base === undefined || base.points.length <= 3 || base.points[pointIndex] === undefined) return current;
       next[index] = { points: base.points.filter((_point, candidate) => candidate !== pointIndex) };
       return next;
-    }, true, true);
+    }, true, true, undefined, undefined, { baseIndex: index, pointIndex });
   };
   const applyWizard = async (): Promise<void> => {
     const plan = planSpriteWalkAssignment(template, snapshot.movementAnimations);
