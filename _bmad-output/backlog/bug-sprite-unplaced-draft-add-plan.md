@@ -1,7 +1,7 @@
 ---
 title: "Adding a sprite polygon point discards an unplaced coordinate draft"
 ticket: 218
-status: in-review
+status: done
 ---
 
 ## Goal
@@ -20,4 +20,4 @@ Restrict structural cleanup to attached point keys. Detached entries have no poi
 
 ## Verification
 
-The focused regression failed before the fix because adding the point removed the unplaced warning. Afterward it must retain the warning and prevent writes, then save the added point after explicit discard. Verify the browser host and focused TypeScript and lint checks.
+Merged as c984a162ceb098f6145f0d1606ac8d10449abd0d in PR #5495. The focused regression failed before the fix because adding the point removed the unplaced warning; it passed afterward. Chromium host, TypeScript and lint checks passed. The required CI gate passed; the non-required macOS desktop packaging job did not acquire a runner and did not execute.
