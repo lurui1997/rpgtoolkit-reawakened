@@ -1,4 +1,4 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { TextEncoder } from "node:util";
 import { test } from "node:test";
 import { addActor, applyEmitterOp, assetKey, IR_VERSION, createAssetIndex, createEmptyBoard, createEmptyCharacter, createEmptyMainFile, createEngine, decodeSurfaceBytes, ENGINE_DEFAULT_MANIFEST, ENGINE_PHASES, ENGINE_PLUGIN_TABLE, encodeSurfaceBytes, hashDrawList, hashGameState, PACKAGE_ROOT, rasterizePresentation, readSurfacePixels, snapshotGameSave, TILE_BITMAP_MAGIC, writeBoard, writeCharacter, writeMainFile, writeTileBitmap, writeTileset, type Board, type CommandView, type DrawCommand, type DrawList, type EffectRecord, type Engine, type EnginePhaseRegistration, type GameState, type PackageCatalogueEntry, type PluginDefinition, type RasterSurfaces, type ResolvedPlugin, type SurfaceId } from "../src/index.ts";
@@ -620,6 +620,31 @@ test("pointer preemption query is read-only and follows modal and author UI prio
   modal.advance(1, []);
   equal(modal.runnerControlPointerPreemption(300, 200), 1, "an active modal preempts a fallback target regardless of the point");
 });
+test("prompts and message boxes ignore pre-open keys without discarding them", () => {
+  for (const command of ['prompt("Question")', 'msgbox("Question")']) {
+    for (const code of ["Enter", "Space"]) {
+      const capture = captureState();
+      const engine = programEngine(`answer = ${command}\nend()`, [capture.registration]);
+      engine.advance(1, [{ tick: 0, event: { kind: "key", name: code, code, char: code === "Space" ? " " : null, down: true } }]);
+      const state = capture.state();
+      if (state === undefined) throw new Error("expected state");
+      const oldSeq = state.input.keys[0]?.seq;
+      ok(oldSeq !== undefined, "earlier key is buffered");
+      engine.advance(1, []);
+      ok(state.ui.modal !== null, `${command} stays open after earlier ${code}`);
+      ok(state.input.keys.some((key) => key.seq === oldSeq), "earlier key remains available");
+      engine.advance(1, [
+        { tick: 2, event: { kind: "key", name: "x", code: "KeyX", char: "x", down: true } },
+        { tick: 2, event: { kind: "key", name: code, code, char: code === "Enter" ? "Ada" : " ", down: true } },
+      ]);
+      equal(state.ui.modal, null, "a fresh confirm closes the modal");
+      equal(state.vm.globals.answer, command.startsWith("prompt") ? (code === "Enter" ? "Ada" : " ") : 1);
+      ok(state.input.keys.some((key) => key.seq === oldSeq), "answering preserves earlier input");
+      ok(state.input.keys.some((key) => key.code === "KeyX"), "answering preserves unrelated new input");
+    }
+  }
+});
+
 test("fallback modal actions are claimed only by their captured modal after earlier same-tick key input", () => {
   const engine = programEngine('first = msgbox("Modal A")\nsecond = msgbox("Modal B")\nend()', []);
   engine.advance(1, []);

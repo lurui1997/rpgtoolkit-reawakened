@@ -266,16 +266,17 @@ export function pollRenderMsgBox(view: WaitView, wait: Wait): WaitResult | null 
       return { value: wait.id === "prompt" ? "" : modal.style === 1 ? 6 : 1, ok: true, claim: entry.seq };
     }
     const { key } = entry;
+    if (key.seq < (wait.parkSeq ?? 0)) continue;
     const normalized = (key.action ?? key.name).toLowerCase();
     const resolvedConfirm = key.resolvedActions?.includes("confirm") ?? false;
     if (wait.id === "prompt") {
-      if (resolvedConfirm || normalized === "confirm" || normalized === "enter" || normalized === "return" || normalized === "space") return { value: key.char ?? "", ok: true, claim: key.seq };
+      if (resolvedConfirm || normalized === "confirm" || normalized === "enter" || normalized === "return" || normalized === "space" || normalized === " ") return { value: key.char ?? "", ok: true, claim: key.seq };
       continue;
     }
     const style = wait.payload[2] === 1 ? 1 : 0;
     if (normalized === "yes" || normalized === "y") return { value: 6, ok: true, claim: key.seq };
     if (normalized === "no" || normalized === "n") return { value: 7, ok: true, claim: key.seq };
-    if (resolvedConfirm || normalized === "confirm" || normalized === "enter" || normalized === "return" || normalized === "space") return { value: style === 1 ? 6 : 1, ok: true, claim: key.seq };
+    if (resolvedConfirm || normalized === "confirm" || normalized === "enter" || normalized === "return" || normalized === "space" || normalized === " ") return { value: style === 1 ? 6 : 1, ok: true, claim: key.seq };
   }
   return null;
 }

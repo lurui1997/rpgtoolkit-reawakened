@@ -11,6 +11,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
 import { TextDecoder, TextEncoder } from "node:util";
+import { pollRenderMsgBox } from "../src/script/waits.ts";
 import {
   IR_VERSION,
   SCHEMA_VERSIONS,
@@ -202,6 +203,28 @@ test("a game save restores through `restoreGameSave` with no diagnostic and a st
   const reloaded = restoreGameState(snapshot(restored.state));
   deepEqual(reloaded.vm.globals, restored.state.vm.globals, "globals survive a second round trip");
   equal(hashGameState(reloaded), hashGameState(restored.state), "the state hash is stable across load and re-load");
+});
+
+test("a restored open modal keeps its input floor", () => {
+  const source = boot('first = msgbox("Saved modal")\nend()');
+  run(source, null);
+  const state = source.state();
+  ok(state !== null);
+  const wait = state.vm.threads.find((thread) => thread.wait?.kind === "render.msgbox")?.wait;
+  ok(wait?.kind === "render.msgbox");
+  const oldSeq = state.input.nextSeq++;
+  state.input.keys.push({ seq: oldSeq, name: "ENTER", code: "Enter", char: null, action: null, resolvedActions: [] });
+  wait.parkSeq = state.input.nextSeq;
+  const restored = restoreGameSave(snapshotGameSave(state), state.audio);
+  equal(restored.diagnostics.length, 0);
+  const restoredWait = restored.state.vm.threads.find((thread) => thread.wait?.kind === "render.msgbox")?.wait;
+  ok(restoredWait?.kind === "render.msgbox");
+  const view = { tick: restored.state.time.tick, input: restored.state.input, ui: restored.state.ui, claims: [] };
+  equal(pollRenderMsgBox(view, restoredWait), null, "pre-open key stays ineligible after restoring");
+  applyInputEvent(restored.state.input, { kind: "key", name: "ENTER", code: "Enter", char: null, down: true });
+  const result = pollRenderMsgBox(view, restoredWait);
+  equal(result?.value, 1, "first fresh key answers the restored modal");
+  equal(restored.state.input.keys[0]?.seq, oldSeq, "earlier input remains queued");
 });
 
 test("a nonempty scoped modal action queue round-trips through a game save", () => {
