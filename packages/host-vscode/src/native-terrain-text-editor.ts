@@ -54,6 +54,9 @@ export function createNativeTerrainTextEditorProvider(
 ): vscode.CustomTextEditorProvider {
   const panels = new Map<string, Set<Panel>>();
   const sceneWrites = new Map<string, Promise<void>>();
+  const pendingSceneEdits = new Map<string, number>();
+  const sceneEditGenerations = new Map<string, number>();
+  const savingScenes = new Map<string, { readonly generation: number; readonly pending: boolean }>();
   /** Each open scene's asset re-read, called when a tileset document changes; a scene's own edits are not asset changes. */
   const assetReloads = new Set<() => Promise<void>>();
   /** A debounced read must not beat a save: saving is when the new bytes reach disk, so a save reads at once. */
@@ -112,8 +115,27 @@ export function createNativeTerrainTextEditorProvider(
     void task.then(() => { if (builds.get(key)?.promise === task) builds.delete(key); });
     return task;
   };
+  context.subscriptions.push(vscode.workspace.onWillSaveTextDocument(({ document }) => {
+    if (!document.uri.path.toLowerCase().endsWith(".tkrscn")) return;
+    const key = document.uri.toString();
+    savingScenes.set(key, { generation: sceneEditGenerations.get(key) ?? 0, pending: (pendingSceneEdits.get(key) ?? 0) > 0 });
+  }));
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(async (document) => {
     if (!document.uri.path.toLowerCase().endsWith(".tkrscn")) return;
+    const key = document.uri.toString();
+    const saving = savingScenes.get(key);
+    savingScenes.delete(key);
+    let uncertain = saving?.pending === true || (saving !== undefined && saving.generation !== (sceneEditGenerations.get(key) ?? 0))
+      || (pendingSceneEdits.get(key) ?? 0) > 0;
+    if (!uncertain && sceneEditGenerations.has(key)) {
+      try {
+        const saved = await vscode.workspace.fs.readFile(document.uri);
+        uncertain = new TextDecoder().decode(saved) !== document.getText();
+      } catch {
+        uncertain = true;
+      }
+    }
+    if (uncertain) void vscode.window.showWarningMessage("The scene was saved with pending or unsaved edits, or the saved content could not be verified. Save again after edits finish to include them.");
     const result = await buildSavedRevision(document);
     if (result !== null) for (const target of panels.get(document.uri.toString()) ?? []) sendStatus(target, result);
     else for (const target of panels.get(document.uri.toString()) ?? []) sendStatus(target, "Scene saved and board built.");
@@ -490,8 +512,19 @@ export function createNativeTerrainTextEditorProvider(
           return receiveMessage(value);
         }
         const key = document.uri.toString();
+        const editing = ["nudge-placement", "placement-floor", "edit"].includes(String(value.type));
+        if (editing) {
+          pendingSceneEdits.set(key, (pendingSceneEdits.get(key) ?? 0) + 1);
+          sceneEditGenerations.set(key, (sceneEditGenerations.get(key) ?? 0) + 1);
+        }
         const task = (sceneWrites.get(key) ?? Promise.resolve()).then(() => receiveMessage(value))
-          .catch((error: unknown) => { sendStatus(target, `Could not apply scene action: ${String(error)}`); });
+          .catch((error: unknown) => { sendStatus(target, `Could not apply scene action: ${String(error)}`); })
+          .finally(() => {
+            if (!editing) return;
+            const remaining = (pendingSceneEdits.get(key) ?? 1) - 1;
+            if (remaining === 0) pendingSceneEdits.delete(key);
+            else pendingSceneEdits.set(key, remaining);
+          });
         sceneWrites.set(key, task);
         void task.then(() => { if (sceneWrites.get(key) === task) sceneWrites.delete(key); });
         return task;

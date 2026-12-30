@@ -24,6 +24,7 @@ import { skinProofFiles } from "./skin-proof.ts";
 import { runVscodeBoardImportProof } from "./board-import-proof.ts";
 import { geometryProofFiles } from "./native-geometry-fixture.ts";
 import { runVscodeNativeGeometryProof } from "./native-geometry-vscode-proof.ts";
+import { runNativeSceneSaveProof } from "./native-scene-save-proof.ts";
 import { runVscodeVisualEventsProof, VISUAL_EVENTS_PROOF_PATH } from "./visual-events-proof.ts";
 import { runVscodeVisualFixturesProof, visualFixtureProofFiles } from "./visual-fixtures-proof.ts";
 import { cleanupTestRun, combineProofErrors, trackProcess, waitForHttpServer } from "./lifecycle.ts";
@@ -112,7 +113,8 @@ const sheetProof = process.env.TKR_VSCODE_SHEET_PROOF === "1";
 const nativeArtworkCheckpointRefusalProof = process.env.TKR_VSCODE_NATIVE_ARTWORK_CHECKPOINT_REFUSAL_PROOF === "1";
 const looseSceneProof = process.env.TKR_VSCODE_LOOSE_SCENE_PROOF === "1";
 const nativeRegionBrushProof = process.env.TKR_VSCODE_NATIVE_BRUSH_PROOF === "1";
-const nativeSceneProof = process.env.TKR_VSCODE_NATIVE_SCENE_PROOF === "1" || nativeRegionBrushProof;
+const nativeSceneSaveProof = process.env.TKR_VSCODE_NUDGE_SAVE_PROOF === "1";
+const nativeSceneProof = process.env.TKR_VSCODE_NATIVE_SCENE_PROOF === "1" || nativeRegionBrushProof || nativeSceneSaveProof;
 const boardPropertiesProof = process.env.TKR_VSCODE_BOARD_PROPERTIES_PROOF === "1";
 const boardObjectsProof = process.env.TKR_VSCODE_BOARD_OBJECTS_PROOF === "1";
 const boardOutlineProof = process.env.TKR_VSCODE_BOARD_OUTLINE_PROOF === "1";
@@ -858,6 +860,9 @@ for (const choice of curationProof || firstBoardTutorialProof || nativeClipProof
     } else if (nativeRegionBrushProof) {
       await runVscodeNativeRegionBrushProof(page, expect, workbenchUrl, readBacking, writeBacking, persistentFs.readEvents);
       console.log("VS Code Web native brush creation refused without mutation; scene brush controls disabled; reloaded artwork crop accepted");
+    } else if (nativeSceneSaveProof) {
+      await runNativeSceneSaveProof(page, expect, workbenchUrl, readBacking, persistentFs.pauseWrite, persistentFs.resumeWrite);
+      console.log("VS Code Web native and participant-free saves report a paused scene nudge");
     } else if (nativeSceneBytes !== undefined) {
       const readSceneInputManifests = async () => await persistentFs.observe(async () => {
         try {

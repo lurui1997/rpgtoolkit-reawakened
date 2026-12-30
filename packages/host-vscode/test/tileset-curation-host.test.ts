@@ -22,7 +22,7 @@ const emptyTileset = Uint8Array.of(20, 0, 0, 0, 6, 0);
 
 // Drive the actual VS Code receivers. Only VS Code APIs are substituted; checkpoints and drafts use real project files.
 const fakeVscode = `
-export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null };
+export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], warnings: [], willSaveListeners: new Set(), saveListeners: new Set(), choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null };
 const disposable = { dispose() {} };
 const event = () => {
   state.listeners += 1;
@@ -55,8 +55,8 @@ export const workspace = {
   save: async (uri) => state.save(uri),
   onDidChangeTextDocument: event,
   onDidChangeWorkspaceFolders: event,
-  onWillSaveTextDocument: event,
-  onDidSaveTextDocument: event,
+  onWillSaveTextDocument: (listener) => { state.willSaveListeners.add(listener); return { dispose() { state.willSaveListeners.delete(listener); } }; },
+  onDidSaveTextDocument: (listener) => { state.saveListeners.add(listener); return { dispose() { state.saveListeners.delete(listener); } }; },
   createFileSystemWatcher: () => ({ ...disposable, onDidCreate: event, onDidChange: event, onDidDelete: event }),
   fs: {
     async readDirectory(uri) { return unwrap(await state.fs.list(relative(uri))).map((entry) => [entry.name, kind[entry.kind]]); },
@@ -101,6 +101,7 @@ export const window = {
   createWebviewPanel: createPanel,
   async showQuickPick(items) { state.picks.push(items); return items[state.picks.length === 1 ? state.choiceIndex : state.picks.length === 2 ? state.pathChoiceIndex : 0]; },
   async showErrorMessage(message) { state.errors.push(message); },
+  async showWarningMessage(message) { state.warnings.push(message); },
 };
 export const commands = {
   registerCommand(id, callback) { state.commands.set(id, callback); return disposable; },
@@ -130,7 +131,7 @@ const [{ createNativeTerrainTextEditorProvider }, { openVscodeTilesetCurationPan
   import(fakeUrl) as Promise<{
     readonly Uri: new (path: string) => vscode.Uri;
     readonly createPanel: () => TestPanel;
-    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
+    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; warnings: string[]; willSaveListeners: Set<(event: { document: vscode.TextDocument }) => void>; saveListeners: Set<(document: vscode.TextDocument) => Promise<void> | void>; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
   }>,
 ]).finally(() => hooks.deregister());
 
@@ -482,6 +483,72 @@ test("rapid placement nudges apply in order against the current VS Code document
   } finally {
     fake.state.apply = null;
     fake.state.save = null;
+    panel.dispose();
+    for (const subscription of context.subscriptions) subscription.dispose();
+    workspace.dispose();
+  }
+});
+
+for (const timing of ["after notification", "before notification", "during save", "without save participants"] as const) test(`native save warns when a placement nudge finishes ${timing}`, async () => {
+  const { host, workspace, context, gamePort } = fixture();
+  const provider = createNativeTerrainTextEditorProvider(
+    context, () => "", () => workspace.history,
+    () => { throw new Error("This test does not run the game"); },
+    () => createBrowserSession(), gamePort,
+  );
+  const panel = fake.createPanel();
+  let text = `${sceneText}\nplacedPacks:\n  - {instanceId: lamp, pack: Packs/a.tkrpack, asset: lamp, floor: ground, x: 0, y: 0}\n`;
+  let version = 1;
+  let dirty = true;
+  const document = {
+    uri: new fake.Uri("/project/Boards/A.tkrscn"), get version() { return version; }, get isDirty() { return dirty; }, isClosed: false,
+    getText: () => text, positionAt: (offset: number) => offset,
+  } as unknown as vscode.TextDocument;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  fake.state.warnings.length = 0;
+  fake.state.apply = async ({ change }) => {
+    started.resolve();
+    await release.promise;
+    text = text.slice(0, change.range.start) + change.text + text.slice(change.range.end);
+    version += 1;
+    dirty = true;
+    return true;
+  };
+  try {
+    await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
+    if (timing === "during save") for (const listener of fake.state.willSaveListeners) listener({ document });
+    const nudge = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
+    await started.promise;
+    if (timing !== "during save" && timing !== "without save participants") for (const listener of fake.state.willSaveListeners) listener({ document });
+    const saved = await host.fs.writeProject(projectId, "Boards/A.tkrscn", new TextEncoder().encode(text));
+    ok(saved.ok);
+    dirty = false;
+    if (timing !== "after notification") { release.resolve(); await nudge; }
+    if (timing === "without save participants") dirty = false;
+    await Promise.all([...fake.state.saveListeners].map((listener) => listener(document)));
+    match(fake.state.warnings[0] ?? "", /saved with pending or unsaved edits.*Save again/);
+    if (timing === "without save participants") dirty = true;
+    release.resolve();
+    await nudge;
+    const savedFile = await host.fs.readProject(projectId, "Boards/A.tkrscn");
+    ok(savedFile.ok);
+    const onDisk = readScene(new TextDecoder().decode(savedFile.value));
+    const current = readScene(text);
+    ok(onDisk.ok && current.ok);
+    equal(onDisk.scene.placedPacks?.[0]?.x, 0);
+    equal(current.scene.placedPacks?.[0]?.x, 1);
+    equal(document.isDirty, true);
+    if (timing === "without save participants") {
+      ok((await host.fs.writeProject(projectId, "Boards/A.tkrscn", new TextEncoder().encode(text))).ok);
+      dirty = false;
+      fake.state.warnings.length = 0;
+      await Promise.all([...fake.state.saveListeners].map((listener) => listener(document)));
+      equal(fake.state.warnings.length, 0, "a participant-free save containing the edit does not warn");
+    }
+  } finally {
+    release.resolve();
+    fake.state.apply = null;
     panel.dispose();
     for (const subscription of context.subscriptions) subscription.dispose();
     workspace.dispose();

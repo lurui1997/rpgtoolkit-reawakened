@@ -34,6 +34,10 @@
   "contributes": {
     "commands": [
       { "command": "tkr.editorWebProof.openProjectFile", "title": "Test: Open Proof Project File" },
+      { "command": "tkr.editorWebProof.armSceneNudge", "title": "Test: Arm Scene Nudge" },
+      { "command": "tkr.editorWebProof.releaseSceneNudge", "title": "Test: Release Scene Nudge" },
+      { "command": "tkr.editorWebProof.saveWithoutFormatting", "title": "Test: Save Without Formatting" },
+      { "command": "tkr.editorWebProof.reportSceneWillSaves", "title": "Test: Report Scene Will Saves" },
       { "command": "tkr.editorWebProof.notifySceneImageChanged", "title": "Test: Notify Scene Image Changed" },
       { "command": "tkr.editorWebProof.openScriptMultiRoot", "title": "Test: Open Script Proof Multi-root Workspace" },
       { "command": "tkr.editorWebProof.openJournalOnlyWorkspace", "title": "Test: Open Journal-only Recovery Workspace" },
