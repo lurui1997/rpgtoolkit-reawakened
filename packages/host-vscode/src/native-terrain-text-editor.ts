@@ -125,10 +125,17 @@ export function createNativeTerrainTextEditorProvider(
     const key = document.uri.toString();
     const saving = savingScenes.get(key);
     savingScenes.delete(key);
-    if (saving?.pending || (saving !== undefined && saving.generation !== (sceneEditGenerations.get(key) ?? 0))
-      || (pendingSceneEdits.get(key) ?? 0) > 0 || (document.isDirty && sceneEditGenerations.has(key))) {
-      void vscode.window.showWarningMessage("The scene was saved with pending or unsaved edits. Save again after edits finish to include them.");
+    let uncertain = saving?.pending === true || (saving !== undefined && saving.generation !== (sceneEditGenerations.get(key) ?? 0))
+      || (pendingSceneEdits.get(key) ?? 0) > 0;
+    if (!uncertain && sceneEditGenerations.has(key)) {
+      try {
+        const saved = await vscode.workspace.fs.readFile(document.uri);
+        uncertain = new TextDecoder().decode(saved) !== document.getText();
+      } catch {
+        uncertain = true;
+      }
     }
+    if (uncertain) void vscode.window.showWarningMessage("The scene was saved with pending or unsaved edits, or the saved content could not be verified. Save again after edits finish to include them.");
     const result = await buildSavedRevision(document);
     if (result !== null) for (const target of panels.get(document.uri.toString()) ?? []) sendStatus(target, result);
     else for (const target of panels.get(document.uri.toString()) ?? []) sendStatus(target, "Scene saved and board built.");

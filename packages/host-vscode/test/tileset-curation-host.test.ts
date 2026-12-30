@@ -131,7 +131,7 @@ const [{ createNativeTerrainTextEditorProvider }, { openVscodeTilesetCurationPan
   import(fakeUrl) as Promise<{
     readonly Uri: new (path: string) => vscode.Uri;
     readonly createPanel: () => TestPanel;
-    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; warnings: string[]; willSaveListeners: Set<(event: { document: vscode.TextDocument }) => void>; saveListeners: Set<(document: vscode.TextDocument) => void>; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
+    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; warnings: string[]; willSaveListeners: Set<(event: { document: vscode.TextDocument }) => void>; saveListeners: Set<(document: vscode.TextDocument) => Promise<void> | void>; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
   }>,
 ]).finally(() => hooks.deregister());
 
@@ -525,8 +525,10 @@ for (const timing of ["after notification", "before notification", "during save"
     ok(saved.ok);
     dirty = false;
     if (timing !== "after notification") { release.resolve(); await nudge; }
-    for (const listener of fake.state.saveListeners) listener(document);
+    if (timing === "without save participants") dirty = false;
+    await Promise.all([...fake.state.saveListeners].map((listener) => listener(document)));
     match(fake.state.warnings[0] ?? "", /saved with pending or unsaved edits.*Save again/);
+    if (timing === "without save participants") dirty = true;
     release.resolve();
     await nudge;
     const savedFile = await host.fs.readProject(projectId, "Boards/A.tkrscn");
@@ -537,6 +539,13 @@ for (const timing of ["after notification", "before notification", "during save"
     equal(onDisk.scene.placedPacks?.[0]?.x, 0);
     equal(current.scene.placedPacks?.[0]?.x, 1);
     equal(document.isDirty, true);
+    if (timing === "without save participants") {
+      ok((await host.fs.writeProject(projectId, "Boards/A.tkrscn", new TextEncoder().encode(text))).ok);
+      dirty = false;
+      fake.state.warnings.length = 0;
+      await Promise.all([...fake.state.saveListeners].map((listener) => listener(document)));
+      equal(fake.state.warnings.length, 0, "a participant-free save containing the edit does not warn");
+    }
   } finally {
     release.resolve();
     fake.state.apply = null;
