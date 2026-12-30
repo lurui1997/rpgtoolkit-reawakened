@@ -1,7 +1,7 @@
 ---
 title: "Sprite point removal misplaces coordinate drafts"
 ticket: 215
-status: in-review
+status: done
 ---
 
 ## Goal
@@ -19,4 +19,4 @@ After successful removal, discard drafts on the removed point and shift later dr
 
 ## Verification
 
-Run the sprite-view tests, including a drag spanning a reordered import, stale input, import-to-edit-to-save, removal, queued correction, fresh-draft, late-acknowledgement undo, same-count reorder, external shift, no-op, cross-polygon focus, and save cases. The original stale-snapshot regression was also perturbed and failed on the edited coordinate before restoration.
+Merged as c8a398d158f83c7a737437283dd9ff5f11836736 in PR #5483. The sprite-view tests cover a drag spanning a reordered import, stale input, import-to-edit-to-save, removal, queued correction, fresh-draft, late-acknowledgement undo, same-count reorder, external shift, no-op, cross-polygon focus, and save. The original stale-snapshot regression was perturbed and failed on the edited coordinate before restoration.
