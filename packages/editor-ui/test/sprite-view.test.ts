@@ -1550,7 +1550,7 @@ test("coordinate input cannot retarget a shifted vertex during pending removal",
   s.el.remove();
 });
 
-test("base import shares the polygon queue and blocks save until queued edits finish", async () => {
+test("base import shares the polygon queue and blocks save until queued edits finish", { timeout: 5000 }, async () => {
   const path = "Chrs/import-queue.tem";
   const sourcePath = "Chrs/import-source.tem";
   const s = await setup("character", path, exampleCharacter());

@@ -941,7 +941,16 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
         setFeedback("The selected sprite format does not store a collision and activation base pair.");
         return;
       }
-      await submit({ type: "set-sprite-bases", bases: copiedBases(imported.bases) });
+      const committed = copiedBases(doc.getSnapshot().vectorBases ?? []);
+      const next = copiedBases(imported.bases);
+      const changedBases = next.flatMap((base, index) => sameBase(base, committed[index]) ? [] : [index]);
+      for (const index of changedBases) pendingBases.current.set(index, next[index]!);
+      const success = await submit({ type: "set-sprite-bases", bases: next });
+      for (const index of changedBases) {
+        pendingBases.current.delete(index);
+        if (success && sameBase(doc.getSnapshot().vectorBases?.[index], next[index])) observedBases.current[index] = next[index]!;
+        else if (success && sameBase(doc.getSnapshot().vectorBases?.[index], committed[index])) observedBases.current[index] = committed[index]!;
+      }
     }, true);
   };
 
