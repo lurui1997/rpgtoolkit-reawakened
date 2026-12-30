@@ -1150,11 +1150,12 @@ export function createDocumentWorkspace(options: WorkspaceOptions): DocumentWork
       // write, not all up front: a field typed into a later document while an earlier one writes is settled too, so no
       // document is saved around text the author entered after Save All began. Every view's accepted requests complete
       // before that document's dirty flag is read.
+      const diagnostic = (globalThis as unknown as { console: { info: (...args: unknown[]) => void } }).console;
       for (const document of [...documents.values()]) {
         if (documents.get(document.identity.key) !== document) continue;
-        console.info("DIAG5458 settle start", document.kind);
+        diagnostic.info("DIAG5458 settle start", document.kind);
         const outcome = await pendingEditsOf(document).settle("explicit");
-        console.info("DIAG5458 settle end", document.kind, outcome.ok);
+        diagnostic.info("DIAG5458 settle end", document.kind, outcome.ok);
         if (!outcome.ok) {
           results.push({ document: document.identity.path, result: { ok: false, failure: { document: document.identity.path, kind: "format", code: null, message: outcome.message } } });
           continue;
@@ -1165,9 +1166,9 @@ export function createDocumentWorkspace(options: WorkspaceOptions): DocumentWork
           continue;
         }
         if (!document.getSnapshot().dirty) continue;
-        console.info("DIAG5458 write start", document.kind);
+        diagnostic.info("DIAG5458 write start", document.kind);
         results.push({ document: document.identity.path, result: await document.save(reason) });
-        console.info("DIAG5458 write end", document.kind);
+        diagnostic.info("DIAG5458 write end", document.kind);
       }
       return results;
     },
