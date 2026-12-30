@@ -3,6 +3,7 @@ import type { expect as playwrightExpect, Frame, Page } from "@playwright/test";
 import { CREATOR_TEST_ACTOR_RGB, CREATOR_TEST_BOARD_PATH, CREATOR_TEST_CASE_NAME, CREATOR_TEST_SPEC_PATH, createCreatorTestFiles } from "./creator-tests-fixture.mjs";
 import { BinaryReader, rasterize, readBoard, writeBoard, type AssetKey, type DecodedTexture, type DrawList, type RasterAsset, type RasterSurfaces, type SurfaceId } from "@tk-reawakened/core";
 import { openNativeQuickOpenFile } from "./native-quick-open.ts";
+import { expectVscodeTabState } from "./document-state-proof.ts";
 import type { CreatorFrameObservation } from "@tk-reawakened/script-spec";
 const HERO_VISIBLE_RGB: Record<string, true> = {
   [CREATOR_TEST_ACTOR_RGB.tunic]: true,
@@ -211,9 +212,10 @@ async function verifySaveBarriers(page: Page, expect: Expect, tests: Frame, host
   await openNativeQuickOpenFile(page, expect, gamePath);
   await expect(page.getByRole("tab", { name: /example\.gam/ })).toBeVisible();
   const editor = await waitForGameSettingsFrame(page);
-  await editor.getByLabel("Game title").fill("Creator test save refusal");
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  const title = editor.getByLabel("Game title");
+  await title.fill("Creator test save refusal");
+  await title.blur();
+  await expectVscodeTabState(page, expect, gamePath, true);
   const creatorTestsTab = page.getByRole("tab", { name: /RPG Toolkit: Run saved tests/ });
   await creatorTestsTab.click();
   await expect(tests.getByRole("button", { name: "Run saved tests" })).toBeVisible();

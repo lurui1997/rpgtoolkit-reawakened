@@ -37,6 +37,7 @@ else {
 const boardWorkspace = surface === "board-canvas" ? boardCanvasPort(api) : undefined;
 let remoteDocument: RemoteDocument | undefined;
 let mountedView: ViewHandle | undefined;
+let stopSaveAnnouncement: (() => void) | undefined;
 window.addEventListener("beforeunload", () => remoteDocument?.cancelNativeRegionBrushRequests());
 window.addEventListener("message", async (event: MessageEvent<ViewMessage>) => {
   if (event.data.type === "board-inspector-action") return; // The originating canvas port owns these messages.
@@ -58,9 +59,20 @@ window.addEventListener("message", async (event: MessageEvent<ViewMessage>) => {
   if (event.data.type === "initialize") {
     remoteDocument?.cancelNativeRegionBrushRequests();
     mountedView?.dispose();
+    stopSaveAnnouncement?.();
     const readOnly = event.data.readOnly === true;
     const remote = new RemoteDocument(event.data.kind, event.data.snapshot, event.data.browserState, api, event.data.boardPreferences, event.data.initialBoardPath, !readOnly, event.data.saveLocks, event.data.tileDestinationAvailable, event.data.revision, event.data.curationAvailable);
     remoteDocument = remote;
+    // The workbench's dirty dot is not exposed in the tab's accessible name.
+    const announcement = document.createElement("p");
+    announcement.className = "tkr-sr-only";
+    announcement.setAttribute("role", "status");
+    announcement.setAttribute("aria-label", "Document edit state");
+    document.body.append(announcement);
+    const announce = (): void => { announcement.textContent = remote.getSnapshot().dirty ? "Document has unsaved changes" : "Document changes saved"; };
+    announce();
+    const unsubscribe = remote.subscribe(announce);
+    stopSaveAnnouncement = () => { unsubscribe(); announcement.remove(); };
     const fs = {
       readProject: (projectId: string, path: string) => remote.readProject(projectId, path),
       list: (path: string) => remote.browserList(path),
@@ -83,6 +95,7 @@ window.addEventListener("message", async (event: MessageEvent<ViewMessage>) => {
       if (doc === null) throw new Error(`The ${event.data.kind} editor received an invalid sprite snapshot.`);
       mountedView = mount(documentRoot(), {
         document: doc,
+        tabShowsState: true,
         nativeRegionBrushAuthoring: null,
         services,
         // The extension host's `settle` request waits for the edits these views have accepted but not yet sent (#2613).
@@ -104,6 +117,7 @@ window.addEventListener("message", async (event: MessageEvent<ViewMessage>) => {
       mountedView = mount(documentRoot(), {
         // The remote document has the surface of its kind's view document; the kind says which fields its snapshot has.
         document: remote as unknown as ViewContext["document"],
+        tabShowsState: true,
         services,
         animationAuthoring: remote.animationAuthoring,
         browser: {

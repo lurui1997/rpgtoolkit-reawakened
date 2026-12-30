@@ -4,6 +4,7 @@ import { BinaryReader, expandTileToRgba, readBoard, readTileBitmap, readTileset,
 import { boardToScreen, clampViewport } from "@tk-reawakened/editor-model";
 import type { expect as playwrightExpect, Frame, Locator, Page } from "@playwright/test";
 import { openNativeQuickOpenFile } from "./native-quick-open.ts";
+import { expectVscodeTabState as expectTabState } from "./document-state-proof.ts";
 
 type Expect = typeof playwrightExpect;
 type Rgba = readonly [number, number, number, number];
@@ -61,7 +62,7 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expectPixel(canvas(first), expect, 5, 7, displayPixel(original, 5, 7));
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artPath, false);
 
   await beginStroke(page, canvas(first), 4, 7, 8, 7);
   await page.mouse.up();
@@ -104,20 +105,20 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await setBrush(first, "#31c098");
   await beginStroke(page, canvas(first), 14, 15, 14, 15);
   await page.keyboard.press("ControlOrMeta+s");
-  for (const view of views) await expect(view.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artPath, false);
   expect(await host.readBacking(host.artPath)).toEqual(saved);
   await expectPixel(canvas(first), expect, 14, 15, green);
   const mirror = views.find((view) => view !== first)!;
   await expectPixel(canvas(mirror), expect, 14, 15, displayPixel(original, 14, 15));
   await page.mouse.up();
   await expectPixel(canvas(mirror), expect, 14, 15, green);
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectTabState(page, expect, host.artPath, true);
   saved = changed(saved, [{ x: 14, y: 15, rgba: green }]);
   await first.getByRole("button", { name: "Save", exact: true }).click();
-  for (const view of views) await expect(view.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artPath, false);
   expect(await host.readBacking(host.artPath)).toEqual(saved);
   expect(await host.readBacking(host.otherArtPath)).toEqual(otherOriginal);
-  await proveTileEffects(page, expect, first, () => host.readBacking(host.artPath));
+  await proveTileEffects(page, expect, first, host.artPath, () => host.readBacking(host.artPath));
   await actions.closeEditor();
   await artFrames(page, expect, 1);
   await activateArtTab(page, expect, host.artPath);
@@ -128,7 +129,7 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await beginStroke(page, canvas(other), 2, 3, 3, 3);
   await page.mouse.up();
   await other.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(other.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.otherArtPath, false);
   const otherSaved = changed(otherOriginal, [{ x: 2, y: 3, rgba: blue }, { x: 3, y: 3, rgba: blue }]);
   expect(await host.readBacking(host.otherArtPath)).toEqual(otherSaved);
   expect(await host.readBacking(host.artPath)).toEqual(saved);
@@ -147,7 +148,7 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
     await page.mouse.up();
     await expectPixel(canvas(first), expect, 21, 22, green);
     await first.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(first.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+    await expectTabState(page, expect, host.artPath, false);
     saved = changed(saved, [{ x: 21, y: 22, rgba: green }]);
     expect(await host.readBacking(host.artPath)).toEqual(saved);
   } finally {
@@ -160,13 +161,13 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await host.withBackingWriteRefused(host.artPath, async () => {
     await first.getByRole("button", { name: "Save", exact: true }).click();
     await expect(first.locator(".tkr-tileset-art-error")).toBeVisible();
-    await expect(first.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+    await expectTabState(page, expect, host.artPath, true);
     await expectPixel(canvas(first), expect, 22, 23, blue);
     expect(await host.readBacking(host.artPath)).toEqual(saved);
   });
   await actions.command("Notifications: Clear All Notifications");
   await first.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artPath, false);
   saved = afterRefusal;
   expect(await host.readBacking(host.artPath)).toEqual(saved);
 
@@ -186,11 +187,11 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await conflict.getByRole("button", { name: "Review conflict" }).click();
   await conflict.getByRole("button", { name: "Keep my version", exact: true }).click();
   await expect(conflict).toBeHidden();
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectTabState(page, expect, host.artPath, true);
   expect(await host.readBacking(host.artPath)).toEqual(external);
   await actions.command("Notifications: Clear All Notifications");
   await first.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artPath, false);
   expect(await host.readBacking(host.artPath)).toEqual(mine);
 
   const recoveryColor: Rgba = [200, 90, 41, 255];
@@ -205,7 +206,7 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   first = (await artFrames(page, expect, 1))[0]!;
   await actions.instrument(first);
   await expectPixel(canvas(first), expect, 24, 25, recoveryColor);
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectTabState(page, expect, host.artPath, true);
   expect(await host.readBacking(host.artPath)).toEqual(mine);
   // The existing legacy hot-exit format has no original disk baseline: recovery deliberately requires a choice.
   const recoveryConflict = first.getByRole("group", { name: "Changed on disk" });
@@ -213,10 +214,10 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await expect(first.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   await recoveryConflict.getByRole("button", { name: "Keep my version", exact: true }).click();
   await expect(recoveryConflict).toBeHidden();
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectTabState(page, expect, host.artPath, true);
   expect(await host.readBacking(host.artPath)).toEqual(mine);
   await first.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(first.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artPath, false);
   expect(await host.readBacking(host.artPath)).toEqual(recovered);
   expect(await host.readBacking(host.otherArtPath)).toEqual(otherSaved);
   await actions.closeEditor();
@@ -259,7 +260,7 @@ async function expectPixel(target: Locator, expect: Expect, x: number, y: number
   }, { x, y, logicalWidth })).toEqual(rgba);
 }
 
-async function proveTileEffects(page: Page, expect: Expect, frame: Frame, read: () => Promise<Uint8Array>): Promise<void> {
+async function proveTileEffects(page: Page, expect: Expect, frame: Frame, path: string, read: () => Promise<Uint8Array>): Promise<void> {
   const original = await read();
   const stage = canvas(frame);
   const marker: Rgba = [255, 0, 255, 255];
@@ -279,10 +280,9 @@ async function proveTileEffects(page: Page, expect: Expect, frame: Frame, read: 
     await expectPixel(stage, expect, 2, 4, marker);
   };
   await open();
-  const state = frame.locator(".tkr-tileset-art-state");
   const save = frame.getByRole("button", { name: "Save", exact: true });
   await save.click();
-  await expect(state).toHaveText("All changes saved");
+  await expectTabState(page, expect, path, false);
   await expect.poll(read).toEqual(changed(original, [{ x: 2, y: 4, rgba: marker }]));
   await expect(result).toBeVisible();
   await kind.press("Escape");
@@ -299,7 +299,7 @@ async function proveTileEffects(page: Page, expect: Expect, frame: Frame, read: 
   await page.keyboard.press("ControlOrMeta+z");
   await expectPixel(stage, expect, 2, 4, displayPixel(original, 2, 4));
   await save.click();
-  await expect(state).toHaveText("All changes saved");
+  await expectTabState(page, expect, path, false);
   await expect.poll(read).toEqual(original);
 }
 
@@ -309,7 +309,7 @@ export async function runVscodeTileEffectsProof(page: Page, expect: Expect, work
   await expect(page.locator(".monaco-workbench")).toBeVisible({ timeout: 60_000 });
   await openNativeQuickOpenFile(page, expect, path);
   const [frame] = await artFrames(page, expect, 1);
-  await proveTileEffects(page, expect, frame!, () => read(path));
+  await proveTileEffects(page, expect, frame!, path, () => read(path));
   await proveTileDestination(page, expect, frame!, path, read, readIfPresent);
 }
 
@@ -361,7 +361,7 @@ export async function runVscodeSheetProof(page: Page, expect: Expect, workbenchU
   const firstSaved = changed(original, [{ x: 31, y: 8, rgba: pink }], 0);
   const expectedSaved = changed(firstSaved, [{ x: 0, y: 8, rgba: pink }], 1);
   await frame.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(frame.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, tilesetPath, false);
   expect(await read(tilesetPath)).toEqual(expectedSaved);
 
   const mountedStage = await stage.elementHandle();
@@ -386,7 +386,8 @@ export async function runVscodeSheetProof(page: Page, expect: Expect, workbenchU
   const bitmap = readTileBitmap(new BinaryReader(await read(bitmapPath), bitmapPath));
   if (!bitmap.ok) throw new Error(bitmap.error.message);
   expect(bitmap.value.width).toBe(3);
-  await expect(frame.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  // The model is clean even if the workbench retains a stale dirty Undo entry (#3899).
+  await expect(frame.getByRole("status", { name: "Document edit state" })).toHaveText("Document changes saved");
   const tab = page.getByRole("tab").filter({ hasText: tilesetPath.split("/").at(-1)! });
   await tab.click({ button: "middle" });
   const discardNoOp = page.locator(".monaco-dialog-box").getByRole("button", { name: "Don't Save", exact: true });
@@ -449,7 +450,7 @@ async function proveTileDestination(page: Page, expect: Expect, frame: Frame, so
   expected.set(changed(source, [{ x, y, rgba: marker }]).subarray(6, expected.length), 6);
   await expect.poll(() => readIfPresent(destination)).toEqual(expected);
   expect(await read(sourcePath)).toEqual(source);
-  await expect(frame.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectTabState(page, expect, sourcePath, true);
   await stage.focus();
   await page.keyboard.press("ControlOrMeta+z");
   await expectPixel(stage, expect, x, y, displayPixel(source, x, y));
@@ -597,7 +598,7 @@ async function editSourceTileFromBoard(page: Page, expect: Expect, host: NativeA
   await page.mouse.up();
   await expectPixel(canvas(view), expect, 3, 7, blue);
   await view.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(view.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artPath, false);
   const saved = changed(artBefore, [{ x: 3, y: 7, rgba: blue }], 1);
   expect(await host.readBacking(host.artPath)).toEqual(saved);
   expect(await host.readBacking(host.artBoardPath)).toEqual(boardBefore);
@@ -610,9 +611,9 @@ async function editSourceTileFromBoard(page: Page, expect: Expect, host: NativeA
   await board.getByRole("button", { name: "Column 2, row 1: empty", exact: true }).click();
   await board.locator("canvas.tkr-board-canvas").press("Enter"); // The cell's own controls open on request (#5024).
   await board.getByRole("button", { name: "Paint art.tst tile 2 here", exact: true }).click();
-  await expect(board.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectTabState(page, expect, host.artBoardPath, true);
   await board.locator(".tkr-board-save").click();
-  await expect(board.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectTabState(page, expect, host.artBoardPath, false);
   const painted = await host.readBacking(host.artBoardPath);
   const parsed = readBoard(new BinaryReader(painted, "Boards/art-source.brd"));
   if (!parsed.ok) throw parsed.error;

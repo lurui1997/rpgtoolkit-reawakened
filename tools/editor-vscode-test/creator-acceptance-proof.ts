@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { BinaryReader, loadPackage, readAnimation, readBoard, readCharacter, readItem, readMainFile, readTileBitmap, TILE_BITMAP_MAGIC, writeTileBitmap } from "@tk-reawakened/core";
 import { tileBasePoint } from "@tk-reawakened/editor-model";
 import type { expect as playwrightExpect, Frame, Locator, Page } from "@playwright/test";
+import { expectVscodeTabState } from "./document-state-proof.ts";
 
 type Expect = typeof playwrightExpect;
 
@@ -258,23 +259,20 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(titleField).toHaveValue(WIZARD_GAME_NAME);
   const mainBefore = await host.readBacking(projectPath(MAIN));
   await titleField.fill("Cancelled acceptance title");
-  const cancelChanges = settings.getByRole("button", { name: "Cancel changes", exact: true });
-  await expect(cancelChanges).toBeEnabled();
-  await cancelChanges.click();
+  await titleField.fill(WIZARD_GAME_NAME);
+  await titleField.blur();
   await expect(titleField).toHaveValue(WIZARD_GAME_NAME);
-  await expect(settings.locator(".tkr-settings-state")).toHaveText("All changes saved");
-  expect(await host.readBacking(projectPath(MAIN)), "cancelling the staged settings left the bytes untouched").toEqual(mainBefore);
+  await expectVscodeTabState(page, expect, MAIN, false);
+  expect(await host.readBacking(projectPath(MAIN)), "restoring the title left the bytes untouched").toEqual(mainBefore);
   // The wizard authored the startup references; assert them before changing the one setting this lane authors (the title).
   await expect(settings.getByLabel("Initial board", { exact: true })).toHaveValue("start.brd");
   await expect(settings.getByLabel("Initial character", { exact: true })).toHaveValue("start.tem");
   await expect(settings.getByLabel("Start program", { exact: true })).toHaveValue("start.prg");
   await titleField.fill(GAME_TITLE);
-  await expect(settings.locator(".tkr-settings-staged")).toContainText("1 staged setting is not applied yet");
-  const applySettings = settings.getByRole("button", { name: "Apply changes", exact: true });
-  await applySettings.click();
-  await expect(settings.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await titleField.blur();
+  await expectVscodeTabState(page, expect, MAIN, true);
   await settings.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(settings.locator(".tkr-settings-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, MAIN, false);
   await expect.poll(async () => (await decodeMain()).gameTitle).toBe(GAME_TITLE);
   await expect.poll(async () => (await decodeMain()).initChar).toBe("start.tem");
   expect(await host.readBacking(projectPath(MAIN))).not.toEqual(mainBefore);
@@ -285,7 +283,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await openPath(BOARD);
   await showBoardInspector();
   let boardEditor = await activeFrame(".tkr-board");
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, BOARD, false);
   const boardBefore = await decodeBoard();
   const shape = { sizeX: boardBefore.sizeX, sizeY: boardBefore.sizeY, coordType: boardBefore.coordType };
   const canvas = boardEditor.locator("canvas.tkr-board-canvas");
@@ -314,9 +312,9 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(tileField).toHaveValue("village.tst1");
   await page.keyboard.press("Enter");
   await expect(boardEditor.getByRole("button", { name: "Column 5, row 4: village.tst1", exact: true })).toBeVisible();
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, BOARD, true);
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, BOARD, false);
   await expect.poll(async () => (await decodeBoard()).tileMatrix.filter((index) => index !== 0).length).toBeGreaterThanOrEqual(2);
   const stamped = await decodeBoard();
   expect(stamped.tileMatrix.filter((index) => index !== 0).map((index) => stamped.lut[index]).sort()).toEqual(["village.tst1", "village.tst2"]);
@@ -335,15 +333,15 @@ export async function runVscodeCreatorAcceptanceProof(
   await page.keyboard.press("Tab");
   const startMarker = properties.getByRole("status").filter({ hasText: "Player start marker: column 2, row 2, layer 1" });
   await expect(startMarker).toBeVisible();
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, BOARD, true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await properties.getByLabel("North link", { exact: true }).fill("north.prg");
   await expect(properties.getByLabel("North link", { exact: true })).toHaveValue("north.prg");
   await page.keyboard.press("Tab");
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, BOARD, true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, BOARD, false);
   const startPoint = tileBasePoint(shape, { x: 1, y: 1 });
   await expect.poll(async () => (await decodeBoard()).properties.start).toEqual({ ...startPoint, layer: 1 });
   expect((await decodeBoard()).links.north).toBe("north.prg");
@@ -363,7 +361,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(inspector.getByLabel("Stored slot", { exact: true })).toHaveValue("0");
   await inspector.getByLabel("Item definition", { exact: true }).fill("charm.itm");
   await inspector.getByLabel("Item definition", { exact: true }).press("Tab");
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, BOARD, true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await decodeBoard()).sprites.some((sprite) => sprite.itemFile === "charm.itm")).toBe(true);
@@ -374,7 +372,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(inspector.getByLabel("Stored slot", { exact: true })).toHaveValue("0");
   await inspector.getByLabel("Image file", { exact: true }).fill("a.gif");
   await inspector.getByLabel("Image file", { exact: true }).press("Tab");
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, BOARD, true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await decodeBoard()).images.some((image) => image.file === "a.gif")).toBe(true);
@@ -398,7 +396,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await bitmapEditor.getByRole("button", { name: /^Column 2, row 1:/ }).click();
   await expect(bitmapEditor.getByRole("button", { name: "Column 2, row 1: village.tst2", exact: true })).toBeVisible();
   await bitmapEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(bitmapEditor.locator(".tkr-bitmap-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, TILE_BITMAP, false);
   const savedBitmap = await host.readBacking(projectPath(TILE_BITMAP));
   const decodedBitmap = readTileBitmap(new BinaryReader(savedBitmap, TILE_BITMAP));
   if (!decodedBitmap.ok) throw new Error(decodedBitmap.error.message);
@@ -426,7 +424,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(boardEditor.getByText(/Stamp: acceptance-stamp\.tbm/)).toBeVisible();
   await bitmapCell.press("Space");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, BOARD, false);
   const bitmapStampedBoard = await decodeBoard();
   const startCellIndex = bitmapStampedBoard.sizeX + 1;
   expect(bitmapStampedBoard.lut[bitmapStampedBoard.tileMatrix[startCellIndex]!]).toBe("village.tst1");
@@ -619,7 +617,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await openPath(BOARD);
   await showBoardInspector();
   boardEditor = await activeFrame(".tkr-board");
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, BOARD, false);
   const reopenedProperties = host.inspector().locator(".tkr-board-properties");
   await reopenedProperties.locator("summary").first().click();
   await expect(reopenedProperties.getByLabel("North link", { exact: true })).toHaveValue("north.prg");
@@ -663,23 +661,27 @@ export async function runVscodeCreatorAcceptanceProof(
     if (expectPreflight) {
       await expect(page.getByText(/Preflight passed:/)).toBeVisible({ timeout: 20_000 });
     } else {
-      const refusal = page.getByRole("dialog", { name: /game settings still hold unapplied text/ });
+      const refusal = page.getByRole("dialog", { name: /a game setting has an error/ });
       await expect(refusal).toBeVisible({ timeout: 20_000 });
-      await expect(refusal).toContainText(`${MAIN}: game settings still hold unapplied text`);
       await expect(page.getByText(/Preflight passed:/)).toBeHidden();
     }
   };
 
-  // An active Settings view with typed-but-unapplied text must refuse before offering review.
+  // A value the file cannot store must refuse packaging without discarding the draft or changing saved bytes.
   await openPath(MAIN);
   const packageGuardSettings = await activeFrame(".tkr-settings");
   const packageGuardTitle = packageGuardSettings.getByRole("textbox", { name: "Game title" });
-  await packageGuardTitle.fill("Unapplied package draft");
-  await expect(packageGuardTitle).toHaveValue("Unapplied package draft");
+  const beforeGuard = await host.readBacking(projectPath(MAIN));
+  await packageGuardTitle.fill("日本語");
+  await expect(packageGuardTitle).toHaveAttribute("aria-invalid", "true");
   await openPackageCommand(false);
-  await expect(packageGuardTitle).toHaveValue("Unapplied package draft");
-  await packageGuardSettings.getByRole("button", { name: "Cancel changes" }).click();
+  await expect(packageGuardTitle).toHaveValue("日本語");
+  expect(await host.readBacking(projectPath(MAIN))).toEqual(beforeGuard);
+  await packageGuardTitle.fill(GAME_TITLE);
+  await packageGuardTitle.blur();
   await expect(packageGuardTitle).toHaveValue(GAME_TITLE);
+  await expectVscodeTabState(page, expect, MAIN, false);
+  expect(await host.readBacking(projectPath(MAIN))).toEqual(beforeGuard);
 
   await openPackageCommand();
   // Cancelling the review produces no release.

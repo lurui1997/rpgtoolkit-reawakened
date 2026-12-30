@@ -6,6 +6,7 @@ import { boardToScreen, clampViewport } from "@tk-reawakened/editor-model";
 import type { expect as playwrightExpect, Frame, Locator, Page } from "@playwright/test";
 import { beginNativeQuickOpenFile, openNativeQuickOpenFile } from "./native-quick-open.ts";
 import { runNativeCurationCopyProof } from "./native-curation-journey.ts";
+import { expectVscodeTabState } from "./document-state-proof.ts";
 import {
   CURATION_A, CURATION_B, CURATION_ISO, CURATION_NATIVE_BRUSH, CURATION_NATIVE_BRUSH_LEFT, CURATION_NATIVE_OUTPUT,
   CURATION_NATIVE_BRUSH_OUTPUT, CURATION_NATIVE_SCENE, CURATION_REFERENCE_BOARD, CURATION_SQUARE_16, CURATION_SQUARE_32, type CurationFixtureFile,
@@ -133,7 +134,7 @@ export async function runVscodeCurationProof(
     return fingerprint;
   };
   const legacyTileset = (await openLegacyTileset()).root;
-  await expect(legacyTileset.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, CURATION_A, false);
   const openBoard = async (targetPage: Page = page) => {
     await openNativeQuickOpenFile(targetPage, expect, `Game/Example/${CURATION_REFERENCE_BOARD}`);
     let frame: Frame | undefined;
@@ -186,8 +187,8 @@ export async function runVscodeCurationProof(
   await panel.getByRole("button", { name: "Insert from other set", exact: true }).click();
   await expect(leftSet.getByRole("button", { name: "Tile 4", exact: true })).toBeVisible();
   await expect.poll(() => readPreviewPixel(leftSet.getByRole("button", { name: "Tile 2", exact: true }).locator("canvas"), 0, 0)).toEqual([31, 177, 83, 255]);
-  await panel.getByRole("button", { name: "Undo", exact: true }).click();
-  await panel.getByRole("button", { name: "Redo", exact: true }).click();
+  await panel.getByRole("button", { name: "Undo curation", exact: true }).click();
+  await panel.getByRole("button", { name: "Redo curation", exact: true }).click();
   expect(await host.readBacking(`Game/Example/${CURATION_A}`)).toEqual(sourceBefore);
   expect(await host.readBacking(`Game/Example/${CURATION_B}`)).toEqual(donorBefore);
   expect(await host.readCheckpointGroups()).toEqual(checkpointsBefore);
@@ -289,7 +290,7 @@ export async function runVscodeCurationProof(
   const savedArtworkView = await openLegacyTileset(null);
   const savedArtwork = savedArtworkView.root;
   await expect(savedArtwork.getByLabel("Tile", { exact: true })).toHaveValue("1");
-  await expect(savedArtwork.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, CURATION_A, false);
   await expect.poll(() => savedArtwork.getByRole("img", { name: "Pixel canvas", exact: true }).evaluate((element) => {
     const canvas = element as HTMLCanvasElement;
     return [...canvas.getContext("2d")!.getImageData(Math.floor(canvas.width / 64), Math.floor(canvas.height / 64), 1, 1).data];
@@ -389,7 +390,7 @@ export async function runVscodeCurationProof(
   await runWorkbenchRevert();
   await expect(page.locator(".notifications-toasts")).toContainText(/durability is not confirmed/i);
   await expect(failedTstTab).toHaveClass(/dirty/);
-  await expect(failedTstEditor.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, CURATION_A, true);
   expect(await host.readBacking(tstPath)).toEqual(attemptedTstBytes);
   await failedTstTab.click({ button: "middle" });
   const dirtyClosePrompt = page.locator(".monaco-dialog-box");
@@ -439,10 +440,10 @@ export async function runVscodeCurationProof(
     matchesDiskBaseline: sameBytes(hotExitBacking, beforeTstRefusal),
     matchesAcceptedBuffer: sameBytes(hotExitBacking, attemptedTstBytes),
   });
-  await expect(
-    hotExitTst.locator(".tkr-tileset-art-state"),
-    `After hot exit: frame=${hotExit.frame.url()}, tab=${await failedTstTab.innerText()}, class=${await failedTstTab.getAttribute("class")}, backup-open=${backupDiagnostics}, backing=${backingDiagnostics}`,
-  ).toHaveText("Unsaved changes");
+  try { await expectVscodeTabState(page, expect, CURATION_A, true); }
+  catch (error) {
+    throw new Error(`After hot exit: frame=${hotExit.frame.url()}, tab=${await failedTstTab.innerText()}, class=${await failedTstTab.getAttribute("class")}, backup-open=${backupDiagnostics}, backing=${backingDiagnostics}`, { cause: error });
+  }
   const recoveredTstTab = page.getByRole("tab").filter({ hasText: CURATION_A.split("/").at(-1)! }).first();
   await expect(recoveredTstTab).toHaveClass(/dirty/);
   await recoveredTstTab.click({ button: "middle" });
@@ -455,7 +456,7 @@ export async function runVscodeCurationProof(
   await expect(hotExitConflict).toBeVisible();
   await hotExitTst.getByRole("button", { name: "Keep my version", exact: true }).click();
   await expect(hotExitConflict).toBeHidden();
-  await expect(hotExitTst.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, CURATION_A, true);
   await hotExitTst.locator("summary", { hasText: "Exact values" }).click();
   await hotExitTst.getByLabel("Tile", { exact: true }).selectOption("0");
   const recoveredTstCanvas = hotExitTst.getByRole("img", { name: "Pixel canvas", exact: true });
@@ -506,11 +507,11 @@ export async function runVscodeCurationProof(
     const trace = host.readBackupEvents().filter((event) => event.kind === "backup-journal");
     throw new Error(`The journal-only tab did not become dirty. Hashed journal trace: ${JSON.stringify(trace)}`, { cause: error });
   }
-  await expect(journalOnly.root.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(journalOnlyPage, expect, CURATION_A, true);
   const journalConflict = journalOnly.root.getByRole("group", { name: "Changed on disk", exact: true });
   await expect(journalConflict).toBeVisible();
   await journalOnly.root.getByRole("button", { name: "Keep my version", exact: true }).click();
-  await expect(journalOnly.root.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(journalOnlyPage, expect, CURATION_A, true);
   await journalOnly.root.locator("summary", { hasText: "Exact values" }).click();
   await journalOnly.root.getByLabel("Tile", { exact: true }).selectOption("0");
   const journalCanvas = journalOnly.root.getByRole("img", { name: "Pixel canvas", exact: true });
@@ -742,12 +743,13 @@ export async function runVscodeCurationProof(
   await third.keyboard.press("Escape");
   await expect(third.locator(".quick-input-widget")).toBeHidden();
   await third.close({ runBeforeUnload: false });
-  await expect((await openLegacyTileset(tstPath, journalOnlyPage)).root.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await openLegacyTileset(tstPath, journalOnlyPage);
+  await expectVscodeTabState(journalOnlyPage, expect, CURATION_A, false);
   await expect(recoveredTstTab).toHaveClass(/dirty/);
   await expect(originalCurator.getByLabel("Accepted unsaved buffer")).toHaveValue(tstPath);
   await originalCurator.getByRole("button", { name: "Cancel", exact: true }).click();
   await openLegacyTileset(tstPath);
-  await expect(hotExitTst.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, CURATION_A, true);
   await expect.poll(() => readPreviewPixel(recoveredTstCanvas, sampleX, sampleY)).toEqual(
     [...recoveredPixels.value.slice(recoveredPixelOffset, recoveredPixelOffset + 4)],
   );
@@ -759,9 +761,9 @@ export async function runVscodeCurationProof(
   const donorCanvasBounds = await donorCanvas.boundingBox();
   if (donorCanvasBounds === null) throw new Error("The newer-edit TST canvas has no visible bounds");
   await donorCanvas.click({ position: { x: donorCanvasBounds.width / 64, y: donorCanvasBounds.height / 64 } });
-  await expect(newerDonorEditor.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, CURATION_B, true);
   await newerDonorEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(newerDonorEditor.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, CURATION_B, false);
   const newerDonorBytes = await host.readBacking(`Game/Example/${CURATION_B}`);
   const newerDonor = decodedTiles(newerDonorBytes, CURATION_B);
   const originalDonor = decodedTiles(donorBefore, CURATION_B);
@@ -869,7 +871,7 @@ export async function runVscodeCurationProof(
   await expect(page.locator(".quick-input-widget")).toBeHidden({ timeout: 30_000 });
   const reopenedDeduplicated = (await openLegacyTileset()).root;
   await expect(reopenedDeduplicated.getByLabel("Tile", { exact: true }).locator("option")).toHaveCount(3);
-  await expect(reopenedDeduplicated.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, CURATION_A, false);
   const deduplicatedBoard = await openBoard();
   await expect.poll(() => readBoardPixel(deduplicatedBoard.frame.locator("canvas.tkr-board-canvas"), 8, 8))
     .toEqual([211, 37, 51, 255]);
@@ -914,7 +916,8 @@ export async function runVscodeCurationProof(
   expect([...convertedIsoPixels.value.slice((31 * 32) * 4, (31 * 32) * 4 + 4)]).toEqual([211, 37, 51, 255]);
   expect([...convertedIsoPixels.value.slice(0, 4)]).toEqual([0, 0, 0, 0]);
   expect([...convertedIsoPixels.value.slice((30 * 32 + 1) * 4, (30 * 32 + 1) * 4 + 4)]).toEqual([186, 142, 147, 255]);
-  await expect((await openLegacyTileset()).root.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await openLegacyTileset();
+  await expectVscodeTabState(page, expect, CURATION_A, false);
   const discardBoard = await openBoard();
   await discardBoard.browser.getByLabel("Source").selectOption(`Game/Example/${CURATION_A}`);
   await discardBoard.browser.getByRole("button", { name: "Curate tilesets", exact: true }).click();
@@ -949,7 +952,7 @@ export async function runVscodeCurationProof(
   await retryPanel.getByRole("button", { name: "Discard accepted buffer", exact: true }).click();
   await expect(page.locator(".notifications-toasts")).toContainText(/durability is not confirmed/i);
   await expect(retryPanel.getByLabel("Accepted unsaved buffer")).toHaveValue(`Game/Example/${CURATION_A}`);
-  await expect(discardEditor.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, CURATION_A, true);
   expect(await host.readBacking(`Game/Example/${CURATION_A}`)).toEqual(attemptedDiscardBytes);
 
   // A later explicit discard is authorized only after disk differs from the accepted bytes; it must stay clean on reload.
@@ -966,13 +969,13 @@ export async function runVscodeCurationProof(
   retryPanel = postDiscardBoard.frame.getByRole("region", { name: "Curate tilesets", exact: true });
   await expect(retryPanel.getByLabel("Accepted unsaved buffer")).toHaveCount(0);
   await expect(retryPanel.getByText(`Accepted but not saved: Game/Example/${CURATION_A}`, { exact: true })).toHaveCount(0);
-  await expect(discardEditor.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, CURATION_A, false);
   expect(await host.readBacking(`Game/Example/${CURATION_A}`)).toEqual(beforeDiscardRefusal);
   await retryPanel.getByRole("button", { name: "Cancel", exact: true }).click();
   await host.restart(page);
   const cleanDiscardReload = (await openLegacyTileset(`Game/Example/${CURATION_A}`)).root;
   try {
-    await expect(cleanDiscardReload.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+    await expectVscodeTabState(page, expect, CURATION_A, false);
   } catch (error) {
     const trace = host.readBackupEvents().filter((event) => event.kind === "backup-journal");
     throw new Error(`The tileset did not reopen clean after discard. Hashed journal trace: ${JSON.stringify(trace)}`, { cause: error });
@@ -1005,11 +1008,11 @@ export async function runVscodeCurationProof(
   expect(await host.readBacking(tstPath)).toEqual(missingAccepted);
   expect(missingAccepted).not.toEqual(missingBefore);
   const missingEditor = (await openLegacyTileset()).root;
-  await expect(missingEditor.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, CURATION_A, true);
   const missingJournalStart = journalTrace().length;
   await runWorkbenchRevert();
   await expect(page.locator(".notifications-toasts")).toContainText(/durability is not confirmed/i);
-  await expect(missingEditor.locator(".tkr-tileset-art-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, CURATION_A, true);
   await expect.poll(() => journalTrace().slice(missingJournalStart)
     .some((event) => event.kind === "append" && event.retired === false && event.id !== undefined)).toBe(true);
   const missingBranchEvent = journalTrace().slice(missingJournalStart).reverse()
@@ -1078,7 +1081,7 @@ export async function runVscodeCurationProof(
   }
   const freshTraceStart = host.readBackupEvents().length;
   const freshAfterMissing = (await openLegacyTileset()).root;
-  await expect(freshAfterMissing.locator(".tkr-tileset-art-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, CURATION_A, false);
   await expect(page.getByRole("tab").filter({ hasText: CURATION_A.split("/").at(-1)! }).first()).not.toHaveClass(/dirty/);
   await expect.poll(() => host.readBackupEvents().slice(freshTraceStart)
     .filter((event) => event.kind === "backup-open")

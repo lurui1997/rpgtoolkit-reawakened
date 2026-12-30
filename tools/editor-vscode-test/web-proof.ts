@@ -11,6 +11,7 @@ import type { expect as playwrightExpect, ElementHandle, Frame, Locator, Page } 
 import { autosaveSetting, combineProofErrors, decodePersistedBytes, openedDocumentUri } from "./lifecycle.ts";
 import { pollNoFrameMatching, pollPageFrames } from "./frame-poll.ts";
 import { runVscodeArtProof } from "./art-proof.ts";
+import { expectVscodeTabState } from "./document-state-proof.ts";
 import { openNativeQuickOpenFile } from "./native-quick-open.ts";
 import { runVscodeContextualHelpProof } from "./contextual-help-proof.ts";
 import { replayWizardProgress } from "./history-proof.ts";
@@ -146,11 +147,19 @@ export async function runVscodeLaunchProof(
   const editor = await waitForEditorFrame(page, "VS Code launch editor");
   const title = editor.getByLabel("Game title");
   await expect(title).toBeVisible();
+  const tab = page.getByRole("tab").filter({ hasText: gamePath.split("/").at(-1)! }).first();
+  await expect(tab).not.toHaveClass(/dirty/);
   await title.fill("VS Code launch proof");
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.getByRole("status")).toHaveText("Unsaved changes");
+  await title.blur();
+  await expect(tab).toHaveClass(/dirty/);
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("Document has unsaved changes");
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveCSS("clip-path", "inset(50%)");
+  await expect(editor.locator("[data-tkr-editor]").getByText("Unsaved changes", { exact: true })).toHaveCount(0);
+  await expect(editor.locator("[data-tkr-editor]").getByText("All changes saved", { exact: true })).toHaveCount(0);
   await runCommand(page, expect, "Test: Run Example Game");
   await expect.poll(readBacking, { timeout: 30_000 }).toEqual(expectedBytes);
+  await expect(tab).not.toHaveClass(/dirty/);
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("Document changes saved");
   const playerFrame = await findPlayerFrame(page, "Player frame");
   const live = async () => await playerFrame.evaluate(() => Reflect.get(window, "__live") as {
     tick: number; board: string | null; player: unknown; stateHash: string;
@@ -657,8 +666,8 @@ export async function runVscodeGuardProof(
   const editor = await waitForEditorFrame(page, "VS Code guard editor");
   const title = editor.getByLabel("Game title");
   await title.fill("Save must fail");
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await title.blur();
+  await expectVscodeTabState(page, expect, gamePath, true);
   await runCommand(page, expect, "Test: Fail Saves");
   await runCommand(page, expect, "Test: Run Example Program");
   await expect(page.getByText(/Program launch refused:.*save/i)).toBeVisible({ timeout: 30_000 });
@@ -666,17 +675,42 @@ export async function runVscodeGuardProof(
   await expectNoPlayerScreen(page);
   await runCommand(page, expect, "Test: Allow Saves");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, gamePath, false);
   await runCommand(page, expect, "Test: Pause Program Read");
   await runCommand(page, expect, "Test: Run Example Program");
   await expect(page.getByText("Fixture read paused")).toBeVisible({ timeout: 30_000 });
   await title.fill("Race saved");
-  await editor.getByRole("button", { name: "Apply changes" }).click();
+  await title.blur();
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(readBacking, { timeout: 30_000 }).toEqual(raced);
   await runCommand(page, expect, "Test: Resume Program Read");
   await expect(page.getByText(/Program launch refused:.*changed/i)).toBeVisible({ timeout: 30_000 });
   await expectNoPlayerScreen(page);
+
+  // Packaging must refuse a field the file cannot store without discarding it or changing the saved file.
+  await title.fill("日本語");
+  await expect(title).toHaveAttribute("aria-invalid", "true");
+  await runCommand(page, expect, "RPG Toolkit: Package game", "Folder path");
+  const folder = page.getByRole("textbox", { name: "Folder path" });
+  const widget = page.locator(".quick-input-widget");
+  const directory = `/${gamePath.slice(0, gamePath.lastIndexOf("/") + 1)}`;
+  const file = widget.getByRole("option", { name: new RegExp(`^${gamePath.split("/").at(-1)!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:,|$)`) });
+  await expect(async () => {
+    if (await folder.inputValue() !== directory) await folder.fill(directory);
+    await expect(file).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await file.click();
+  await expect(widget).toContainText("Enter the release version");
+  await widget.getByRole("textbox").fill("1.0.0");
+  await widget.getByRole("textbox").press("Enter");
+  const packageRefusal = page.getByRole("dialog", { name: /a game setting has an error/ });
+  await expect(packageRefusal).toBeVisible({ timeout: 20_000 });
+  await expect(title).toHaveValue("日本語");
+  expect(await readBacking()).toEqual(raced);
+  await title.fill("Race saved");
+  await title.blur();
+  await expectVscodeTabState(page, expect, gamePath, false);
+  expect(await readBacking()).toEqual(raced);
 }
 
 async function proveWizardGroupFromBacking(
@@ -835,10 +869,10 @@ async function proveNativeHistoryUi(
   const generatedBytes = await readBacking(gamePath);
   let editor = await waitForWritableEditorFrame(page, "History proof editor", "Game title");
   await editor.getByRole("textbox", { name: "Game title", exact: true }).fill("History first");
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await editor.getByRole("textbox", { name: "Game title", exact: true }).blur();
+  await expectVscodeTabState(page, expect, gamePath, true);
   await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, gamePath, false);
   await expect.poll(async () => {
     const parsed = readMainFile(new BinaryReader(await readBacking(gamePath), gamePath));
     return parsed.ok ? parsed.value.gameTitle : null;
@@ -847,10 +881,10 @@ async function proveNativeHistoryUi(
 
   editor = await waitForWritableEditorFrame(page, "History proof editor after first save", "Game title");
   await editor.getByRole("textbox", { name: "Game title", exact: true }).fill("History second");
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await editor.getByRole("textbox", { name: "Game title", exact: true }).blur();
+  await expectVscodeTabState(page, expect, gamePath, true);
   await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, gamePath, false);
   await expect.poll(async () => {
     const parsed = readMainFile(new BinaryReader(await readBacking(gamePath), gamePath));
     return parsed.ok ? parsed.value.gameTitle : null;
@@ -1370,17 +1404,17 @@ async function proveNativeNewBoard(
     return index === undefined ? null : parsed.value.lut[index] ?? null;
   };
   await typeTile("village.tst1");
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, boardPath, true);
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, boardPath, false);
   await expect.poll(async () => savedCellTile(await readBacking(boardPath)), { timeout: 30_000, intervals: [100, 250, 500, 1_000] }).toBe("village.tst1");
   const firstSaved = await readBacking(boardPath);
   expect(firstSaved).not.toEqual(generatedBytes);
 
   await typeTile("village.tst2");
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, boardPath, true);
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(boardEditor.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, boardPath, false);
   await expect.poll(async () => savedCellTile(await readBacking(boardPath)), { timeout: 30_000, intervals: [100, 250, 500, 1_000] }).toBe("village.tst2");
   const secondSaved = await readBacking(boardPath);
   expect(secondSaved).not.toEqual(firstSaved);
@@ -1457,9 +1491,9 @@ async function proveNativeBitmapHistory(
   await editor.getByRole("button", { name: "Draw", exact: true }).click();
   await editor.getByRole("button", { name: /^Column 2, row 1:/ }).click();
   await expect(editor.getByRole("button", { name: "Column 2, row 1: village.tst1, shade 10, -20, 30", exact: true })).toBeVisible();
-  await expect(editor.locator(".tkr-bitmap-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, bitmapPath, true);
   await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(editor.locator(".tkr-bitmap-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, bitmapPath, false);
   const generatedHash = createHash("sha256").update(generatedBytes).digest("hex");
   await expect.poll(async () => createHash("sha256").update(await readBacking(bitmapPath)).digest("hex"), { timeout: 30_000, intervals: [100, 250, 500, 1_000] }).not.toBe(generatedHash);
   const firstSaved = await readBacking(bitmapPath);
@@ -1471,9 +1505,9 @@ async function proveNativeBitmapHistory(
   await red.fill("-255");
   await red.press("Enter");
   await expect(editor.getByRole("button", { name: "Column 1, row 1: village.tst1, shade -255, 0, 0", exact: true })).toBeVisible();
-  await expect(editor.locator(".tkr-bitmap-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, bitmapPath, true);
   await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(editor.locator(".tkr-bitmap-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, bitmapPath, false);
   const firstHash = createHash("sha256").update(firstSaved).digest("hex");
   await expect.poll(async () => createHash("sha256").update(await readBacking(bitmapPath)).digest("hex"), { timeout: 30_000, intervals: [100, 250, 500, 1_000] }).not.toBe(firstHash);
   const secondSaved = await readBacking(bitmapPath);
@@ -1511,7 +1545,7 @@ async function proveNativeBitmapHistory(
   }
   await expectNativeHistoryRestorePersisted(historyHost, restoreEventsStart, bitmapPath, readBacking, firstSaved, expect);
   await expectCanvasPixels(editor, expect, historyHost.bitmapPictureForBytes(firstSaved));
-  await expect(editor.locator(".tkr-bitmap-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, bitmapPath, false);
   await expect(page.getByRole("dialog", { name: /Info: Restored/ }).last().getByText(reportText)).toBeVisible({ timeout: 30_000 });
 
   await expectOpenRecoveryRefusal(page, expect, historyHost, "Bitmap/history.tbm", bitmapPath, firstSaved, readBacking);
@@ -1529,7 +1563,7 @@ async function proveNativeBitmapHistory(
   await confirmRecoveryGroupReport(page, expect, "Bitmap/history.tbm");
   const restoredEditor = await openProjectFile(page, bitmapPath, expect, ".tkr-bitmap");
   await expectCanvasPixels(restoredEditor, expect, historyHost.bitmapPictureForBytes(secondSaved));
-  await expect(restoredEditor.locator(".tkr-bitmap-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, bitmapPath, false);
 }
 
 async function verifyBitmapHistoryPreview(
@@ -1636,10 +1670,12 @@ export async function runVscodeSpriteWebProof(
   await expect(south).toBeVisible();
   await south.fill("Misc/vscode-web-proof.anm");
   await south.press("Tab");
-  await expect(view.getByText("Graphics change recorded. Save the document to keep it.", { exact: true })).toBeVisible();
   // Save All only visits dirty custom documents; the first accepted sprite edit must be visible to the workbench.
   const spriteTab = page.getByRole("tab").filter({ hasText: spritePath.split("/").at(-1)! }).first();
   await expect(spriteTab).toHaveClass(/dirty/);
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("Document has unsaved changes");
+  await expect(view.getByText("Graphics change recorded. Save the document to keep it.", { exact: true })).toHaveCount(0);
+  await expect(view.getByText("Unsaved sprite changes.", { exact: true })).toHaveCount(0);
   const north = view.getByRole("group", { name: "Directional walk animations" }).getByLabel("North animation file");
   await north.fill("Misc/vscode-web-proof.gif");
   await north.press("Tab");
@@ -1648,8 +1684,8 @@ export async function runVscodeSpriteWebProof(
   // the real visit with existing files.
   const authoring = editor.getByRole("region", { name: "Character authoring" });
   await expect(authoring.getByLabel("Linked authoring availability")).toHaveCount(0);
-  await expect(authoring.getByRole("button", { name: "Open level-up program", exact: true })).toHaveCount(1);
-  await expect(authoring.getByRole("button", { name: "Open special-move file", exact: true })).toHaveCount(1);
+  await expect(authoring.getByRole("button", { name: "Open level-up program", exact: true, includeHidden: true })).toHaveCount(1);
+  await expect(authoring.getByRole("button", { name: "Open special-move file", exact: true, includeHidden: true })).toHaveCount(1);
   // #2613: the last edit is submitted by leaving its field; the view's Save, like VS Code's, includes it.
   await sections(editor).getByRole("tab", { name: "Overview" }).click();
   await authoring.getByLabel("Character name", { exact: true }).fill("Vscode proof");
@@ -1723,7 +1759,7 @@ export async function runVscodeSpriteWebProof(
   const reopenedAuthoring = editor.getByRole("region", { name: "Character authoring" });
   await expect(reopenedAuthoring.getByLabel("Character name", { exact: true })).toHaveValue("Vscode proof");
   await expect(reopenedAuthoring.getByLabel("Health (HP)", { exact: true })).toHaveValue("77");
-  await expect(reopened.getByText("All sprite changes saved.", { exact: true })).toBeVisible();
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("Document changes saved");
   expect(await host.readBacking(spritePath)).toEqual(savedBytes);
 
   // Reopening restores the webview state and can mark the document dirty again after the earlier save. Save that
@@ -1746,7 +1782,7 @@ export async function runVscodeAutosaveCommandProof(
   await expect(page.locator(".monaco-workbench")).toBeVisible();
   await openGame(page, gamePath, expect);
   await waitForEditorFrame(page, "focused autosave command proof settings editor");
-  await runAutosaveCommandScenario(page, expect, autosaveTitle, autosaveBytes, host);
+  await runAutosaveCommandScenario(page, expect, autosaveTitle, autosaveBytes, host, gamePath);
 }
 
 /** Run against vscode-test-web's actual browser workbench, not an extension-host mock. */
@@ -1862,7 +1898,7 @@ export async function runVscodeWebProof(
   await assertCspListenerCountsBlockedAction(editor, expect, consoleViolations);
   const before = await readWorkspaceBytes(page, expect);
   await titleField.fill(title);
-  await editor.getByRole("button", { name: "Apply changes" }).click();
+  await titleField.blur();
   const savedTab = page.getByRole("tab").filter({ hasText: gamePath.split("/").at(-1)! }).first();
   await expect(savedTab).toHaveClass(/dirty/);
   const editEvent = () => lifecycleEvents().find((event) => event.kind === "edit");
@@ -1943,8 +1979,8 @@ export async function runVscodeWebProof(
   const sentinelField = sentinelEditor.getByLabel("Game title");
   await sentinelField.click();
   await sentinelField.fill(host.sentinelTitle);
-  await sentinelEditor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(sentinelEditor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await sentinelField.blur();
+  await expectVscodeTabState(page, expect, sentinelPath, true);
   const sentinelTab = page.getByRole("tab").filter({ hasText: sentinelPath }).first();
   await expect(sentinelTab).toHaveClass(/dirty/);
   await expect.poll(() => backupIsStored(page, host.sentinelBytes), { timeout: 15_000 }).toBe(true);
@@ -1954,9 +1990,9 @@ export async function runVscodeWebProof(
   const recoveredTitleField = reopenedEditor.getByLabel("Game title");
   await recoveredTitleField.click();
   await recoveredTitleField.fill(recoveredTitle);
-  await reopenedEditor.getByRole("button", { name: "Apply changes" }).click();
+  await recoveredTitleField.blur();
   await expectValueWithFrameDiagnostics(page, recoveredTitleField, recoveredTitle, expect);
-  await expect(reopenedEditor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, gamePath, true);
   const dirtyEditorTab = page.getByRole("tab").filter({ hasText: gamePath.split("/").at(-1)! }).first();
   await expect(dirtyEditorTab).toHaveClass(/dirty/);
   // The CI workspace sets files.autoSave=off so autosave cannot mask this hot-exit test.
@@ -2004,7 +2040,7 @@ export async function runVscodeWebProof(
   await enableWorkbenchTraceLogging(page, expect);
 
 
-  await expect(recoveredEditor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, gamePath, true);
   await expect.poll(() => frameCspViolations(page, recoveredEditor, consoleViolations)).toEqual([]);
   await expect(recoveredEditor.getByRole("group", { name: "Changed on disk" })).toBeVisible();
   await expect(recoveredEditor.getByRole("button", { name: "Use the version on disk" })).toHaveCount(0);
@@ -2017,7 +2053,7 @@ export async function runVscodeWebProof(
     await expect(sentinelTab).toHaveClass(/dirty/);
     await sentinelTab.click();
     sentinelEditor = await waitForTitledEditor(page, host.sentinelTitle, expect);
-    await expect(sentinelEditor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+    await expectVscodeTabState(page, expect, sentinelPath, true);
     expect(await host.readBacking(sentinelPath)).toEqual(sentinelBacking);
     await page.getByRole("tab").filter({ hasText: gamePath.split("/").at(-1)! }).first().click();
     recoveredEditor = await waitForTitledEditor(page, recoveredTitle, expect);
@@ -2028,7 +2064,7 @@ export async function runVscodeWebProof(
   if (host.choice === "cancel") {
     await recoveredEditor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(recoveredEditor.getByRole("button", { name: "Review conflict" })).toBeVisible();
-    await expect(recoveredEditor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+    await expectVscodeTabState(page, expect, gamePath, true);
     expect(await readWorkspaceBytes(page, expect)).toEqual(externalAfterRestart);
     expect(await host.readBacking()).toEqual(externalAfterRestart);
     await verifySentinel();
@@ -2038,7 +2074,7 @@ export async function runVscodeWebProof(
   await expect(recoveredEditor.getByRole("button", { name: "Keep my version" })).toBeVisible();
   await recoveredEditor.getByRole("button", { name: "Keep my version" }).click();
   await runCommand(page, expect, "Notifications: Clear All Notifications");
-  await expect(recoveredEditor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, gamePath, true);
   expect(await readWorkspaceBytes(page, expect)).toEqual(externalAfterRestart);
   expect(await host.readBacking()).toEqual(externalAfterRestart);
   await verifySentinel();
@@ -2060,7 +2096,7 @@ export async function runVscodeWebProof(
   // Keep the other editor active until the original document's bytes really reach disk.
   await expect.poll(async () => Array.from(await host.readBacking()), { timeout: 30_000 }).toEqual(Array.from(recoveredBytes));
   await verifySentinel();
-  await expect(recoveredEditor.locator(".tkr-settings-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, gamePath, false);
   const recovered = await readWorkspaceBytes(page, expect);
   expect(recovered).toEqual(recoveredBytes);
   expect(await host.readBacking()).toEqual(recoveredBytes);
@@ -2107,9 +2143,8 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
     const near = (dx: number, dy: number): Cell => ({ x: centre.x + dx, y: centre.y + dy });
     const before = await host.readBacking(entry.path);
     const frame = await openProjectBoard(page, entry.path, expect);
-    const state = frame.locator(".tkr-board-state");
     const tile2 = frame.locator('.tkr-board-cell[aria-label$=": village.tst2"]');
-    await expect(state).toHaveText("All changes saved");
+    await expectVscodeTabState(page, expect, entry.path, false);
     await frame.getByLabel("Source", { exact: true }).selectOption({ label: "village.tst (tst)" });
     const rock = frame.locator('[data-browser-reference="village.tst2"] .tkr-tileset-browser-source');
     await rock.click();
@@ -2155,7 +2190,7 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
     await page.mouse.wheel(0, 40);
     await page.keyboard.up("Shift");
     viewport = clampViewport(shape, { ...viewport, x: viewport.x + 20 });
-    await expect(state).toHaveText("All changes saved");
+    await expectVscodeTabState(page, expect, entry.path, false);
     expect(await host.readBacking(entry.path), `${entry.label}: navigation does not touch the file`).toEqual(before);
 
     // One real click at the zoomed and scrolled view paints the cell the layout snaps that pixel to.
@@ -2164,7 +2199,7 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
     expect(target, `${entry.label}: a cell lies inside the zoomed view`).not.toBeNull();
     const click = onPage(viewport, target!);
     await page.mouse.click(click.x, click.y);
-    await expect(state).toHaveText("Unsaved changes");
+    await expectVscodeTabState(page, expect, entry.path, true);
     await expect(tile2).toHaveCount(1);
     await expect(frame.getByRole("button", { name: `Column ${target!.x + 1}, row ${target!.y + 1}: village.tst2`, exact: true })).toBeVisible();
 
@@ -2172,7 +2207,7 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
     await expect(frame.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+z");
     await expect(tile2).toHaveCount(0);
-    await expect(state).toHaveText("All changes saved");
+    await expectVscodeTabState(page, expect, entry.path, false);
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await expect(tile2).toHaveCount(1);
     await page.keyboard.press("ControlOrMeta+z");
@@ -2191,7 +2226,7 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 8 });
     await page.mouse.up();
-    await expect(state).toHaveText("Unsaved changes");
+    await expectVscodeTabState(page, expect, entry.path, true);
     const drawn = await tile2.count();
     expect(drawn, `${entry.label}: the drag drew a line of cells`).toBeGreaterThanOrEqual(5);
     await expect(canvas).toHaveAttribute("aria-busy", "false");
@@ -2217,7 +2252,7 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
 
     // Save through VS Code's own save, and read the saved board from the workspace.
     await frame.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(state).toHaveText("All changes saved");
+    await expectVscodeTabState(page, expect, entry.path, false);
     const saved = await host.readBacking(entry.path);
     const read = readBoard(new BinaryReader(saved));
     expect(read.ok).toBe(true);
@@ -2240,7 +2275,7 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
     await page.mouse.down();
     await page.mouse.move(cornerB.x, cornerB.y, { steps: 6 });
     await page.mouse.up();
-    await expect(state).toHaveText("Unsaved changes");
+    await expectVscodeTabState(page, expect, entry.path, true);
     const edge = await tile2.count();
     expect(edge, `${entry.label}: the rectangle added cells`).toBeGreaterThan(base);
     // Visible cells can precede the async edit acknowledgement; do not start the next gesture while busy.
@@ -2257,7 +2292,7 @@ async function runBoardCanvasScenario(page: Page, expect: Expect, host: ProofHos
     await expect.poll(() => tile2.count()).toBe(edge);
     await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => tile2.count()).toBe(base);
-    await expect(state).toHaveText("All changes saved");
+    await expectVscodeTabState(page, expect, entry.path, false);
     await closeActiveEditor(page, expect);
     const reopened = await openProjectBoard(page, entry.path, expect);
     await expect(reopened.locator('.tkr-board-cell[aria-label$=": village.tst2"]')).toHaveCount(drawn);
@@ -2320,7 +2355,7 @@ async function runBoardBrowserScenario(page: Page, expect: Expect, host: ProofHo
   await paintFirst.click();
   await expect(first.getByRole("button", { name: "Column 1, row 1: village.tst2" })).toBeVisible();
   await first.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(first.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, firstPath, false);
   const firstSaved = await host.readBacking(firstPath);
   expect(firstSaved).not.toEqual(firstBefore);
   await closeActiveEditor(page, expect);
@@ -2336,7 +2371,7 @@ async function runBoardBrowserScenario(page: Page, expect: Expect, host: ProofHo
   await paintSecond.click();
   await expect(second.getByRole("button", { name: "Column 1, row 1: village.tst2" })).toBeVisible();
   await second.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(second.locator(".tkr-board-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, secondPath, false);
   const secondSaved = await host.readBacking(secondPath);
   expect(secondSaved).not.toEqual(secondBefore);
   expect(await host.readBacking(firstPath)).toEqual(firstSaved);
@@ -2390,10 +2425,10 @@ async function runBitmapBrowserScenario(page: Page, expect: Expect, host: ProofH
   await red.press("Enter");
   await expect(first.getByRole("button", { name: "Column 1, row 1: village.tst1, shade -255, 0, 0" })).toBeVisible();
   await expectCanvasPixels(first, expect, host.bitmapPicture(true));
-  await expect(first.locator(".tkr-bitmap-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, path, true);
   expect(await host.readBacking(path)).toEqual(before);
   await first.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(first.locator(".tkr-bitmap-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, path, false);
   expect(await host.readBacking(path)).toEqual(host.bitmapSaved);
   await closeActiveEditor(page, expect);
 
@@ -2405,7 +2440,7 @@ async function runBitmapBrowserScenario(page: Page, expect: Expect, host: ProofH
   await reopened.locator(".tkr-tileset-browser select").selectOption({ value: path });
   await reopened.getByRole("button", { name: "Select stamp brush" }).click();
   await expect(reopened.locator(".tkr-bitmap-brush")).toContainText("A whole stamp (2 × 2 tiles) is chosen");
-  await expect(reopened.locator(".tkr-bitmap-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, path, false);
   expect(await host.readBacking(path)).toEqual(host.bitmapSaved);
   await expectCanvasPixels(reopened, expect, host.bitmapPicture(true));
 
@@ -2542,8 +2577,8 @@ async function runLifecycleScenarios(page: Page, expect: Expect, autosaveTitle: 
   const field = editor.getByLabel("Game title");
   const beforeHiddenSave = await host.readBacking(gamePath);
   await field.fill(hiddenTitle);
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await field.blur();
+  await expectVscodeTabState(page, expect, gamePath, true);
 
   // A retained custom-editor page keeps its accepted view state while another editor has focus.
   await editor.evaluate(() => { (window as ProofWindow & { __tkrAliveMarker?: string }).__tkrAliveMarker = "before-hiding"; });
@@ -2556,11 +2591,11 @@ async function runLifecycleScenarios(page: Page, expect: Expect, autosaveTitle: 
   const alive = await editor.evaluate(() => (window as ProofWindow & { __tkrAliveMarker?: string }).__tkrAliveMarker);
   if (alive !== "before-hiding") throw new Error("VS Code destroyed the retained custom-editor page when its tab was hidden");
   await expectValueWithFrameDiagnostics(page, editor.getByLabel("Game title"), hiddenTitle, expect);
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, gamePath, false);
   const cancelTitle = "Still here after cancelling close";
   await editor.getByLabel("Game title").fill(cancelTitle);
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await editor.getByLabel("Game title").blur();
+  await expectVscodeTabState(page, expect, gamePath, true);
   await runCommand(page, expect, "View: Close Editor");
   const dialog = page.locator(".monaco-dialog-box");
   await expect(dialog).toBeVisible({ timeout: 20_000 });
@@ -2568,19 +2603,19 @@ async function runLifecycleScenarios(page: Page, expect: Expect, autosaveTitle: 
   await expect(dialog).toBeHidden();
   editor = await waitForEditorFrame(page, "settings editor after a cancelled close");
   await expectValueWithFrameDiagnostics(page, editor.getByLabel("Game title"), cancelTitle, expect);
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, gamePath, true);
 
 
-  await runAutosaveCommandScenario(page, expect, autosaveTitle, autosaveBytes, host);
+  await runAutosaveCommandScenario(page, expect, autosaveTitle, autosaveBytes, host, gamePath);
 }
 async function runAutosaveCommandScenario(
-  page: Page, expect: Expect, autosaveTitle: string, autosaveBytes: Uint8Array, host: ProofHost,
+  page: Page, expect: Expect, autosaveTitle: string, autosaveBytes: Uint8Array, host: ProofHost, gamePath: string,
 ): Promise<void> {
   const editor = await waitForEditorFrame(page, "autosave proof settings editor");
   const autosaveField = editor.getByLabel("Game title");
   await autosaveField.fill(autosaveTitle);
-  await editor.getByRole("button", { name: "Apply changes" }).click();
-  await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
+  await autosaveField.blur();
+  await expectVscodeTabState(page, expect, gamePath, true);
   const readMarker = async (name: string): Promise<string | undefined> => {
     try {
       return new TextDecoder().decode(await host.readBacking(`.vscode/tkr-autosave-command-${name}`));
@@ -3384,6 +3419,7 @@ export async function runVscodeBoardObjectsProof(page: Page, expect: Expect, wor
   };
   await runBoardObjectsProof({
     page, read: readBacking, openBoard: open,
+    expectDocument: (state) => expectVscodeTabState(page, expect, OBJECTS_BOARD, state === "Unsaved changes"),
     inspector: () => {
       if (shelf === undefined) throw new Error("The contributed board inspector is not open");
       return shelf;
@@ -3437,7 +3473,6 @@ export async function runVscodeBoardObjectsProof(page: Page, expect: Expect, wor
     },
     save: async (editor) => {
       await editor.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(editor.locator(".tkr-board-state")).toHaveText("All changes saved");
       const nativeTab = page.getByRole("tab", { selected: true }).filter({ hasText: OBJECTS_BOARD.split("/").at(-1)! }).first();
       await expect(nativeTab).not.toHaveClass(/dirty/);
       await page.waitForTimeout(100);
@@ -3474,7 +3509,9 @@ export async function runVscodeBoardOutlineProof(page: Page, expect: Expect, wor
   await expect(page.locator(".monaco-workbench")).toBeVisible({ timeout: 60_000 });
   await openProjectFile(page, "Main/example.gam", expect, ".tkr-settings");
   let shelf: Locator | undefined;
+  let currentPath = OUTLINE_BOARD;
   const currentView = async (path: string): Promise<Locator> => {
+    currentPath = path;
     const editor = await nativeBoardForPath(page, path);
     shelf = await showVscodeBoardInspector(page, expect);
     return editor;
@@ -3490,10 +3527,11 @@ export async function runVscodeBoardOutlineProof(page: Page, expect: Expect, wor
   };
   const save = async (editor: Locator) => {
     await editor.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(editor.locator(".tkr-board-state")).toHaveText("All changes saved");
+    await expectVscodeTabState(page, expect, currentPath, false);
   };
   await runBoardOutlineProof({
     page,
+    expectDocument: (state) => expectVscodeTabState(page, expect, currentPath, state === "Unsaved changes"),
     read: readBacking,
     openBoard: open,
     inspector: () => {
@@ -3537,6 +3575,7 @@ export async function runVscodeBoardOutlineProof(page: Page, expect: Expect, wor
   const [first, second] = await nativeBoardSplit(page, OUTLINE_BOARD);
   await runSplitBoardOutlineProof({
     first, second, read: readBacking, save, expectProgram,
+    expectDocument: (state) => expectVscodeTabState(page, expect, OUTLINE_BOARD, state === "Unsaved changes"),
     focus: async (view) => {
       // Focusing a canvas inside its iframe alone does not activate the VS Code editor group.
       const groups = page.locator(".editor-group-container").filter({
@@ -3793,8 +3832,7 @@ export async function runVscodeFontProof(page: Page, expect: Expect, workbenchUr
   const close = async (): Promise<void> => {
     await expect(fontTab).toHaveCount(1);
     await runCommand(page, expect, "View: Close Editor");
-    const dialog = page.getByRole("dialog");
-    expect(await dialog.allTextContents(), "close must not prompt for a save").toEqual([]);
+    await expect(page.locator(".monaco-dialog-box:visible"), "close must not prompt for a save").toHaveCount(0);
     await expect(fontTab).toHaveCount(0);
   };
   const inkOf = async (editor: Locator): Promise<string> => await editor.evaluate((element) =>
@@ -3859,7 +3897,7 @@ export async function runVscodeFontProof(page: Page, expect: Expect, workbenchUr
   }
   await page.mouse.up();
   await expect.poll(() => inkOf(panel)).toBe("0,7 1,7 2,7 3,7 4,7 5,7 6,7 7,7");
-  await expect(panel.locator(".tkr-font-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, FONT_PROOF_PATH, true);
 
   // The keyboard draws one more pixel of the first row through the grid's cursor: Home takes the stroke's column back to
   // the first, and the arrow keys climb to the first row.
@@ -3897,7 +3935,7 @@ export async function runVscodeFontProof(page: Page, expect: Expect, workbenchUr
     .toBe([...new Set([...fontProofInk(rows, 20, false, false), ...Array.from({ length: 20 }, (_, x) => `${x},19`)])].sort().join(" "));
   await panel.locator(".tkr-font-style", { hasText: "Underline" }).locator("input").uncheck();
   await panel.locator(".tkr-font-size").fill("8");
-  await expect(panel.locator(".tkr-font-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, FONT_PROOF_PATH, true);
 
   // Real keyboard events with the bitmap grid focused must move the native working-copy stack.
   const historyKey = process.platform === "darwin" ? "Meta" : "Control";
@@ -3916,14 +3954,14 @@ export async function runVscodeFontProof(page: Page, expect: Expect, workbenchUr
 
   // Save writes the edited glyph only; every other glyph is the file's own.
   await panel.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(panel.locator(".tkr-font-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, FONT_PROOF_PATH, false);
   expect([...(await read(FONT_PROOF_PATH)) ?? []]).toEqual(fontProofBytes((glyph, row) => (glyph === 65 ? rows[row] ?? 0 : 0)));
 
   // Close and reopen: the saved glyph is shown and an untouched glyph is empty.
   await close();
   panel = await open();
   await expect.poll(() => inkOf(panel)).toBe("6,0 0,7 1,7 2,7 3,7 4,7 5,7 6,7 7,7");
-  await expect(panel.locator(".tkr-font-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, FONT_PROOF_PATH, false);
   await panel.locator(".tkr-font-slot").nth(66).click();
   await expect.poll(() => inkOf(panel)).toBe("");
   expect([...(await read(FONT_PROOF_PATH)) ?? []]).toEqual(fontProofBytes((glyph, row) => (glyph === 65 ? rows[row] ?? 0 : 0)));
@@ -3932,11 +3970,11 @@ export async function runVscodeFontProof(page: Page, expect: Expect, workbenchUr
   // the file on disk is what it was — the editor's state followed the workbench's own undo, not a stack of its own.
   await panel.locator(".tkr-font-slot").nth(67).click();
   await panel.locator('[data-pixel="3,3"]').click();
-  await expect(panel.locator(".tkr-font-state")).toHaveText("Unsaved changes");
+  await expectVscodeTabState(page, expect, FONT_PROOF_PATH, true);
   await expect(panel.locator('[data-pixel="3,3"]')).toBeFocused();
   await expect.poll(() => fontTab.evaluate((tab) => tab.classList.contains("dirty"))).toBe(true);
   await page.keyboard.press(`${historyKey}+z`);
-  await expect(panel.locator(".tkr-font-state")).toHaveText("All changes saved");
+  await expectVscodeTabState(page, expect, FONT_PROOF_PATH, false);
   await expect.poll(() => fontTab.evaluate((tab) => tab.classList.contains("dirty"))).toBe(false);
   await close();
   expect([...(await read(FONT_PROOF_PATH)) ?? []]).toEqual(fontProofBytes((glyph, row) => (glyph === 65 ? rows[row] ?? 0 : 0)));
