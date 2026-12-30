@@ -252,7 +252,14 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
     // Preserve the status sequence and copied fixture on failure; a stale status alone does not prove the save failed.
     await page.evaluate(() => {
       const status = document.querySelector("#host-status");
-      if (status) new MutationObserver(() => console.info("DIAG5458 status", status.textContent === "Saved 1 file." ? "saved" : "other")).observe(status, { childList: true, characterData: true, subtree: true });
+      if (status) new MutationObserver(() => {
+        const text = status.textContent ?? "";
+        const outcome = text === "Saved 1 file." ? "saved"
+          : text === "Nothing to save." ? "nothing-to-save"
+          : /^Save All: \d+ failed, \d+ saved\.$/.test(text) ? "save-all-failed"
+          : "other";
+        console.info("DIAG5458 status", outcome);
+      }).observe(status, { childList: true, characterData: true, subtree: true });
     });
     try {
       await command("Save All");

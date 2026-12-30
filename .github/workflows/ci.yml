@@ -617,7 +617,7 @@ jobs:
         timeout-minutes: 10
         run: xvfb-run -a pnpm editor:tracer
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: ${{ failure() && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
         with:
           name: desktop-editor-test-results-${{ runner.os }}
           path: test-results/editor-tracer/
