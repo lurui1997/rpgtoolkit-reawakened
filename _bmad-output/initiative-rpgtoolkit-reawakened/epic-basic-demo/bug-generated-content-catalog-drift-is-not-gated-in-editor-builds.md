@@ -4,7 +4,7 @@ title: "Generated content catalog drift is not gated in editor builds"
 ticket: bug-generated-content-catalog-drift-is-not-gated-in-editor-builds
 tracker_id: "#4579"
 remote: "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/4579"
-status: in-review
+status: done
 ---
 
 # Generated content catalog drift is not gated in editor builds
@@ -18,4 +18,4 @@ status: in-review
 
 ## Acceptance gate
 
-Keep this open until PR #4561 is reviewed and merged and the focused tests named above pass. This unlisted leaf carries the existing GitHub tracker id; it does not create another issue or edit the shared ticket index.
+Fixed by PR #5487, merged at `d9c330dc9787862514e64174bb5144e1288760f5`. Focused content-gate, embedded-manifest and desktop packaging preparation checks passed; the required CI gate passed. This unlisted leaf carries the existing GitHub tracker id.
