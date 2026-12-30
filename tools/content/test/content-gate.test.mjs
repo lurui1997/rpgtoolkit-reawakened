@@ -11,13 +11,13 @@ import { assertContentCurrent } from "../gate.mjs";
 import { validateSelections } from "../generate.mjs";
 
 const repo = resolve(".");
-const builds = ["tools/browser/build.mjs", "tools/desktop/build.mjs"];
+const builds = ["tools/browser/build.mjs", "tools/desktop/build.mjs", "tools/desktop/build-editor.mjs"];
 
 function run(script, args) {
   return spawnSync(process.execPath, [resolve(repo, script), ...args], { cwd: repo, encoding: "utf8" });
 }
 
-test("both distribution builds accept current metadata and keep no obsolete gate call", () => {
+test("distribution builds accept current metadata", () => {
   for (const script of builds) {
     const result = run(script, ["--check-content"]);
     equal(result.status, 0, `${script}: ${result.stderr}`);
@@ -25,13 +25,14 @@ test("both distribution builds accept current metadata and keep no obsolete gate
   }
 });
 
-test("both builds fail with actionable text when the gate sees stale metadata in an isolated fixture", () => {
+test("distribution builds fail with actionable text when the gate sees stale metadata in an isolated fixture", () => {
   const root = mkdtempSync(join(tmpdir(), "tkr-content-stale-"));
   cpSync(join(repo, "content"), join(root, "content"), { recursive: true });
   mkdirSync(join(root, "packages", "editor-model", "src"), { recursive: true });
   copyFileSync(join(repo, "packages", "editor-model", "src", "bundled-content.generated.ts"), join(root, "packages", "editor-model", "src", "bundled-content.generated.ts"));
   const catalog = join(root, "content", "catalog.json");
-  const stale = JSON.parse(readFileSync(catalog, "utf8"));
+  const current = readFileSync(catalog, "utf8");
+  const stale = JSON.parse(current);
   stale.release = "stale-release";
   writeFileSync(catalog, `${JSON.stringify(stale, null, 2)}\n`);
   for (const script of builds) {
@@ -40,6 +41,17 @@ test("both builds fail with actionable text when the gate sees stale metadata in
     ok(/generated content is out of date/.test(result.stderr), `${script} names the problem`);
     ok(/node tools\/content\/generate\.mjs/.test(result.stderr), `${script} names the fix`);
     ok(/content[\\/]catalog\.json/.test(result.stderr), `${script} names the stale file`);
+  }
+  writeFileSync(catalog, current);
+  const manifest = join(root, "content", "basic-demo", "opening", "pack.json");
+  const changed = JSON.parse(readFileSync(manifest, "utf8"));
+  changed.summary += " Changed summary.";
+  writeFileSync(manifest, `${JSON.stringify(changed, null, 2)}\n`);
+  for (const script of builds) {
+    const result = run(script, ["--check-content", "--gate-root", root]);
+    equal(result.status, 1, `${script}: ${result.stderr}`);
+    ok(/content[\\/]catalog\.json/.test(result.stderr), `${script} detects the stale manifest hash`);
+    ok(/bundled-content\.generated\.ts/.test(result.stderr), `${script} detects the stale embedded manifest`);
   }
   ok(readsCurrent(repo));
   function readsCurrent(dir) { try { assertContentCurrent(dir, "control"); return true; } catch { return false; } }

@@ -11,6 +11,7 @@ import { BinaryReader, TILE_ANIMATION_MAGIC, decodeTexture, TILE_BITMAP_MAGIC, r
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
 import { ASSET_PACK_CONTRACT, ASSET_PACK_VERSION, readAssetPack, writeAssetPack, type Scene } from "@tk-reawakened/native-data";
 import { lowerScenePackImages } from "../src/scene-pack-images.ts";
+import { BUNDLED_PACKS } from "../src/bundled-content.generated.ts";
 import { platformOk } from "@tk-reawakened/platform-services";
 import {
   BUNDLED_CATALOG,
@@ -517,8 +518,24 @@ test("the editor ships exactly the committed content: every embedded file is its
     ok(bytes !== undefined, file.path);
     deepEqual(Buffer.from(bytes ?? new Uint8Array()), readFileSync(join(directory, "files", file.path)), `${file.path} is the committed file`);
   }
-  const catalog = JSON.parse(readFileSync(join(repoRoot, "content", "catalog.json"), "utf8")) as { packs: { id: string; version: string }[] };
+  const catalog = JSON.parse(readFileSync(join(repoRoot, "content", "catalog.json"), "utf8")) as { packs: { id: string; version: string; manifestSha256: string }[] };
   deepEqual(catalog.packs.map((entry) => entry.id), BUNDLED_CATALOG.packs.map((pack) => pack.manifest.id));
+  const contentRoot = join(repoRoot, "content");
+  const manifests = readdirSync(contentRoot, { recursive: true, encoding: "utf8" }).filter((entry) => entry.endsWith("pack.json"));
+  const byId = new Map(manifests.map((path) => {
+    const text = readFileSync(join(contentRoot, path), "utf8");
+    const parsed = parsePackManifest(text);
+    if (!parsed.ok) throw new Error(`${path}: ${parsed.problems.join(" ")}`);
+    return [parsed.manifest.id, text] as const;
+  }));
+  equal(byId.size, catalog.packs.length);
+  for (const [index, entry] of catalog.packs.entries()) {
+    const text = byId.get(entry.id);
+    ok(text !== undefined, entry.id);
+    equal(BUNDLED_PACKS[index]?.manifest, text, `${entry.id} embedded manifest`);
+    equal(entry.manifestSha256, createHash("sha256").update(text).digest("hex"), `${entry.id} catalog hash`);
+    equal(BUNDLED_CATALOG.packs[index]?.manifest.version, entry.version, `${entry.id} catalog version`);
+  }
   equal(BUNDLED_CATALOG.release, "basic-demo-0.9.0");
   ok(utf8Decode(OPENING.read(`Notices/${OPENING.manifest.id}.md`) ?? new Uint8Array()).includes("Permission is hereby granted"), "the notice carries the full MIT text");
   deepEqual(Buffer.from(decodeBase64("aGVsbG8gd29ybGQ=")), Buffer.from("hello world"));
