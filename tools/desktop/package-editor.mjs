@@ -5,8 +5,7 @@
 //   node tools/desktop/package-editor.mjs                 package packages/host-desktop/dist for this OS
 //   node tools/desktop/package-editor.mjs --platform linux
 //
-// The renderer, main process and preload come from tools/desktop/build-editor.mjs; `pnpm editor:package` runs that build
-// first, and this script never rebuilds it.
+// Build the editor before packaging so a direct invocation cannot wrap stale content.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -18,7 +17,6 @@ import { inventoryComplete, scanArtefact } from "../licences/desktop-inventory.m
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
 const editor = join(root, "packages", "host-desktop");
-const dist = join(editor, "dist");
 const output = join(editor, "dist-package");
 
 const platforms = {
@@ -28,6 +26,10 @@ const platforms = {
 };
 
 const argv = process.argv.slice(2);
+if (argv.includes("--check-content")) {
+  execFileSync(process.execPath, [join(here, "build-editor.mjs"), ...argv], { cwd: root, stdio: "inherit" });
+  process.exit(0);
+}
 const platformIndex = argv.indexOf("--platform");
 const platform = platformIndex === -1 ? process.platform : argv[platformIndex + 1];
 const target = platforms[platform];
@@ -36,10 +38,7 @@ if (target === undefined) {
   process.exit(2);
 }
 
-if (!existsSync(join(dist, "main.js"))) {
-  console.error("packages/host-desktop/dist/main.js is missing: run `pnpm editor:build` first");
-  process.exit(1);
-}
+execFileSync("pnpm", ["run", "editor:build"], { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
 
 // A stale output directory would let yesterday's installer pass for today's; rebuild it from nothing.
 rmSync(output, { recursive: true, force: true });

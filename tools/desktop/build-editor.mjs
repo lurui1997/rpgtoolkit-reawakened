@@ -6,12 +6,27 @@ import { build } from "esbuild";
 import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertContentCurrent } from "@tk-reawakened/content-tools/gate";
 
 import { bundleOptions } from "../browser/bundle-options.mjs";
 import { runnerEntries } from "../browser/bundles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
+const gateRootIndex = process.argv.indexOf("--gate-root");
+const gateRoot = process.argv.includes("--check-content") && gateRootIndex !== -1 && process.argv[gateRootIndex + 1] !== undefined
+  ? resolve(process.argv[gateRootIndex + 1])
+  : root;
+try {
+  assertContentCurrent(gateRoot, "distribution build");
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
+if (process.argv.includes("--check-content")) {
+  console.log("content: current");
+  process.exit(0);
+}
 const editor = join(root, "packages", "host-desktop");
 const dist = join(editor, "dist");
 const renderer = join(dist, "renderer");

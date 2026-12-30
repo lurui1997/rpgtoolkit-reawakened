@@ -4,13 +4,15 @@
 import { test } from "node:test";
 import { deepEqual, doesNotMatch, equal, match, ok, throws } from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BinaryReader, TILE_ANIMATION_MAGIC, decodeTexture, TILE_BITMAP_MAGIC, readAnimation, readBoard, readCharacter, readItem, readMainFile, readZip, utf8Decode, utf8Encode, writeAnimation, writeTileAnimation, writeTileBitmap } from "@tk-reawakened/core";
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
 import { ASSET_PACK_CONTRACT, ASSET_PACK_VERSION, readAssetPack, writeAssetPack, type Scene } from "@tk-reawakened/native-data";
 import { lowerScenePackImages } from "../src/scene-pack-images.ts";
+import { BUNDLED_PACKS } from "../src/bundled-content.generated.ts";
+import { BUNDLED_PACKS as BUILT_PACKS } from "../dist/bundled-content.generated.js";
 import { platformOk } from "@tk-reawakened/platform-services";
 import {
   BUNDLED_CATALOG,
@@ -517,8 +519,30 @@ test("the editor ships exactly the committed content: every embedded file is its
     ok(bytes !== undefined, file.path);
     deepEqual(Buffer.from(bytes ?? new Uint8Array()), readFileSync(join(directory, "files", file.path)), `${file.path} is the committed file`);
   }
-  const catalog = JSON.parse(readFileSync(join(repoRoot, "content", "catalog.json"), "utf8")) as { packs: { id: string; version: string }[] };
+  const catalog = JSON.parse(readFileSync(join(repoRoot, "content", "catalog.json"), "utf8")) as { packs: { id: string; version: string; manifestSha256: string }[] };
   deepEqual(catalog.packs.map((entry) => entry.id), BUNDLED_CATALOG.packs.map((pack) => pack.manifest.id));
+  const contentRoot = join(repoRoot, "content");
+  const manifests = readdirSync(contentRoot, { withFileTypes: true })
+    .filter((group) => group.isDirectory())
+    .flatMap((group) => readdirSync(join(contentRoot, group.name), { withFileTypes: true })
+      .filter((pack) => pack.isDirectory())
+      .map((pack) => join(group.name, pack.name, "pack.json"))
+      .filter((path) => existsSync(join(contentRoot, path))));
+  const byId = new Map(manifests.map((path) => {
+    const text = readFileSync(join(contentRoot, path), "utf8");
+    const parsed = parsePackManifest(text);
+    if (!parsed.ok) throw new Error(`${path}: ${parsed.problems.join(" ")}`);
+    return [parsed.manifest.id, text] as const;
+  }));
+  equal(byId.size, catalog.packs.length);
+  for (const [index, entry] of catalog.packs.entries()) {
+    const text = byId.get(entry.id);
+    ok(text !== undefined, entry.id);
+    equal(BUNDLED_PACKS[index]?.manifest, text, `${entry.id} embedded manifest`);
+    equal(BUILT_PACKS[index]?.manifest, text, `${entry.id} compiled manifest`);
+    equal(entry.manifestSha256, createHash("sha256").update(text).digest("hex"), `${entry.id} catalog hash`);
+    equal(BUNDLED_CATALOG.packs[index]?.manifest.version, entry.version, `${entry.id} catalog version`);
+  }
   equal(BUNDLED_CATALOG.release, "basic-demo-0.9.0");
   ok(utf8Decode(OPENING.read(`Notices/${OPENING.manifest.id}.md`) ?? new Uint8Array()).includes("Permission is hereby granted"), "the notice carries the full MIT text");
   deepEqual(Buffer.from(decodeBase64("aGVsbG8gd29ybGQ=")), Buffer.from("hello world"));
