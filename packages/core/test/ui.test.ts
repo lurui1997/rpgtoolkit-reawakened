@@ -380,6 +380,24 @@ test("prompt and msgBox waits resolve from modal state or unclaimed keys", () =>
   const msgWait = msg.wait as Wait;
   equal(pollRenderMsgBox({ tick: 0, input: { keys: [{ seq: 4, name: "No", code: "KeyN", char: null }], focused: true }, claims: [] }, msgWait)?.value, 7);
 });
+test("a message box processes the earlier key before a scoped modal action", () => {
+  const state = createGameState({ seed: 0 });
+  const msg = command("msgbox", state, [arg("Continue?"), arg("Notice"), arg(1)]);
+  applyUiEffect(state, "msgbox", firstEffect(msg).args ?? []);
+  const modalId = state.ui.modal!.modalId;
+  const result = pollRenderMsgBox({
+    tick: 0,
+    ui: state.ui as never,
+    input: {
+      focused: true,
+      keys: [{ seq: 1, name: "N", code: "KeyN", char: "n" }],
+      modalActions: [{ seq: 2, action: "confirm", modalId }],
+    },
+    claims: [],
+  }, msg.wait as Wait);
+  deepEqual(result, { value: 7, ok: true, claim: 1 });
+});
+
 test("menu.screen CallShop waits resolve only after active stock closes", () => {
   const wait: Wait = { kind: "menu.screen", global: true, id: "callshop", payload: [], resumeRefs: [] };
   equal(pollMenuScreen({ tick: 0, shopStock: ["item/potion.itm"] }, wait), null);
