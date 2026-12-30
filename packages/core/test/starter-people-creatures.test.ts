@@ -213,7 +213,13 @@ test("eight people and six creatures, each with provenance that does not claim m
   }
   const incomplete = manifest.sources.filter((source) => !source.provenanceComplete).map((source) => source.id);
   ok(incomplete.includes("supplied-hero-mum"), "missing tool details remain recorded");
-  deepEqual(manifest.releaseStatus.blockers, ["visual-review"], "missing tool details do not block release; visual review remains distinct");
+  deepEqual(manifest.releaseStatus.blockers, ["visual-review", "selected-world-art", "selected-battle-actions"], "family visual review and selected world/battle reviews remain distinct");
+  for (const id of ["selected-world-art", "selected-battle-actions"]) {
+    equal(sources.get(id)?.provenanceComplete, false, `${id} still needs its separate review`);
+  }
+  for (const id of ["supplied-hero-mum", "derived-hero-mum-battle", "selected-mum-battle", "selected-hero-battle"]) {
+    ok(!manifest.releaseStatus.blockers.includes(id), `${id} is not blocked by unrecorded Hero/Mum tool details`);
+  }
   equal(manifest.releaseStatus.state, "provisional");
   // Every source that lists an input from the archive points at a file that exists there.
   for (const source of manifest.sources) {

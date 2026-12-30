@@ -136,7 +136,7 @@ SOURCES = [
                 "workbench/people-creatures/proof/candidate-courier/courier-walk-west-a-32x64.png"],
      "modifications": "Selected candidate world cels and selected-input missing-walk additions (Pip east/west/north and Shopkeeper four directions) copied into the archive; independent east/west/north art is retained where supplied, every direction keeps four frames on row 62. Standing idles for Pip south, Destiny south/east/west/north and Courier south/east/west/north come from the selected independent standing poses; Courier south uses the selected standing front cel; its west walk is the retained selected candidate west profile, not a new flip authored here. Shopkeeper's independently drawn east and west rows were swapped so filenames match facing. No reference-derived rejected sprites are active.",
      "licence": "ai-generated-output", "provenanceComplete": False,
-     "gap": "Visual and source review remain separate from the project's CC0 dedication."},
+     "gap": "Independent review of selected world-cel identity, proportions, edges and source lineage remains pending; the Pip turnaround's reference-load gap is recorded in proof/candidate-pip/README.md (#4660). This review is separate from the project's CC0 dedication."},
     {"id": "selected-battle-actions", "method": "ai-assisted",
      "tool": "OpenAI image generation through the Codex CLI (gpt-6.1-terra), then workbench derivation to 64x64 cells.",
      "terms": "OpenAI Terms of Use, Ownership of content https://openai.com/policies/terms-of-use/",
@@ -150,7 +150,7 @@ SOURCES = [
                 "content/library/people-creatures/files/Bitmap/battle/townsperson-courier/rest-01.png"],
      "modifications": "Two/three-frame fight, defend, special and die sequences for the selected Pip, Destiny, Shopkeeper and Courier; per-pose crops, magenta keying, row-62 planting, bounded margins. Selected rest cells are included. Courier fight/defend/special are uniformly rescaled from the retained action-source cels to match its 44px selected rest; the full reviewed fall cels are restored rather than forced to 33px. Rest matte and source lineage are in rest-provenance.json and world-provenance.json.",
      "licence": "ai-generated-output", "provenanceComplete": False,
-     "gap": "Source review is recorded in candidate-selected-battle/README.md and remains separate from the project's CC0 dedication."},
+     "gap": "Independent review of selected battle sequence sources and finished cells for identity, margins, baseline, effects and grounded falls remains pending (proof/candidate-selected-battle/README.md). This review is separate from the project's CC0 dedication."},
     {"id": "selected-mum-battle", "method": "ai-assisted",
      "tool": "OpenAI image generation through the Codex CLI (gpt-6.1-terra), then workbench derivation.",
      "terms": "OpenAI Terms of Use, Ownership of content https://openai.com/policies/terms-of-use/",
@@ -317,8 +317,8 @@ def main():
         "summary": "Eight human roles and six creatures with four-direction world clips and five-stance battle clips, plus starter character and opponent files.",
         "releaseStatus": {
             "state": "provisional",
-            "reason": "Provisional pending visual review of the people and creatures against the established reference. Incomplete tool records are retained with their sources and do not themselves block release. The supplied reference remains authoritative for Hero and Mum.",
-            "blockers": ["visual-review"],
+            "reason": "Provisional pending family visual review and independent reviews of selected world-cel sources and battle sequences. Unrecorded Hero and Mum tool details remain with their sources and do not themselves block release; the supplied reference remains authoritative.",
+            "blockers": ["visual-review", "selected-world-art", "selected-battle-actions"],
         },
         "compatibility": {
             "visualQuality": "not release quality: the new people and creatures are flat-shaded procedural art; see workbench/people-creatures/proof/style-side-by-side.png. The supplied Hero and Mum art is the visual reference and is not matched.",

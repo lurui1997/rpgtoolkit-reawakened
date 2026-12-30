@@ -24,7 +24,8 @@ The owner clarified on 2026-12-30 that supplied artwork is CC0 (#5497). The open
 ## Plan Change Log
 ## Review Triage Log
 - Medium, patched: an uncleared `NOASSERTION` pack with unrecorded terms was incorrectly described as having a dedication. The generic missing-terms notice no longer assumes one; a combined-case regression covers both warnings.
-- Medium, patched: the family manifest treated every incomplete provenance record as a release blocker despite the owner's CC0 clarification. Incomplete records remain on their sources; the independent visual review is the only recorded blocker.
+- Medium, patched: the family manifest treated every incomplete provenance record as a release blocker despite the owner's CC0 clarification. Incomplete records remain on their sources; review blockers are tracked separately.
+- Medium, patched on re-review: retaining only the family visual blocker also dropped the independent selected-world source and selected-battle sequence reviews. Both remain blockers without treating unrecorded Hero/Mum tool details as a CC0 or artwork-clearance blocker.
 ## Verification
 **Commands:**
 - Run focused provenance, manifest and pack tests and generator consistency checks.
