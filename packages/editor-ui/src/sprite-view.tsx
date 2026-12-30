@@ -322,7 +322,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
   const draftValues = useRef(drafts);
   draftValues.current = drafts;
   const appearanceDraftFailures = useRef(new Map<string, { readonly value: string; readonly message: string }>());
-  type PointCoordinateDraft = { readonly value: string; readonly sequence: number; readonly baseIndex: number; readonly incomplete: boolean; readonly committed: boolean };
+  type PointCoordinateDraft = { readonly value: string; readonly sequence: number; readonly baseIndex: number; readonly version: number; readonly incomplete: boolean; readonly committed: boolean };
   const pointDrafts = useRef(new Map<string, PointCoordinateDraft>());
   const pointDraftSequence = useRef(0);
   const focusedPoint = useRef<string | null>(null);
@@ -360,7 +360,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     typedIn(key);
     appearanceDraftFailures.current.delete(key);
     const sequence = ++pointDraftSequence.current;
-    pointDrafts.current.set(key, { value, sequence, baseIndex, incomplete, committed: false });
+    pointDrafts.current.set(key, { value, sequence, baseIndex, version: pointVersions.current[baseIndex] ?? 0, incomplete, committed: false });
     return sequence;
   };
   const finishPointDraft = (key: string, sequence: number): void => {
@@ -704,7 +704,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       if (guardedBase !== undefined && ((coordinateDraft?.version ?? guardedVersion) !== (pointVersions.current[guardedBase] ?? 0)
         || !sameBase(observedBases.current[guardedBase], committed[guardedBase]))) {
         for (const [key, draft] of pointDrafts.current) {
-          if (key.startsWith("point:") && draft.baseIndex === guardedBase) detachPointDraft(key);
+          if (key.startsWith("point:") && draft.baseIndex === guardedBase && draft.version <= guardedVersion) detachPointDraft(key);
         }
         setFeedback("The polygon changed before the edit was applied. Try the edit again.");
         return;
@@ -724,8 +724,9 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
         else if (success && sameBase(doc.getSnapshot().vectorBases?.[index], committed[index])) observedBases.current[index] = committed[index]!;
       }
       if (coordinateDraft !== undefined && success) finishPointDraft(coordinateDraft.key, coordinateDraft.sequence);
-      if (clearDraftBase !== undefined && success) clearPointDraftsForBase(clearDraftBase);
-      if (removedPoint !== undefined && success) {
+      if (clearDraftBase !== undefined && success && sameBase(doc.getSnapshot().vectorBases?.[clearDraftBase], changed[clearDraftBase])) clearPointDraftsForBase(clearDraftBase);
+      if (removedPoint !== undefined && success
+        && sameBase(doc.getSnapshot().vectorBases?.[removedPoint.baseIndex], changed[removedPoint.baseIndex])) {
         const moved = [...pointDrafts.current].filter(([key, draft]) =>
           draft.baseIndex === removedPoint.baseIndex && Number(key.split(":")[2]) >= removedPoint.pointIndex)
           .map(([key, draft]) => ({ key, draft, failure: appearanceDraftFailures.current.get(key) }));
@@ -744,6 +745,11 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
           if (failure !== undefined) appearanceDraftFailures.current.set(nextKey, failure);
           const box = document.getElementById(`${formId}-${axis}-${index - 1}`);
           if (box instanceof HTMLElement) draftBoxes.current.set(nextKey, box);
+        }
+      } else if (removedPoint !== undefined && success
+        && !sameBase(doc.getSnapshot().vectorBases?.[removedPoint.baseIndex], committed[removedPoint.baseIndex])) {
+        for (const [key, draft] of pointDrafts.current) {
+          if (key.startsWith("point:") && draft.baseIndex === removedPoint.baseIndex && draft.version <= guardedVersion) detachPointDraft(key);
         }
       }
     }, structural, removal);
