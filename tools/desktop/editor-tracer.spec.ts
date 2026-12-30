@@ -249,13 +249,14 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
     await expect(page.getByRole("tab", { name: "Main/demo.gam" })).toHaveCount(0);
     await title.fill("copied");
     await page.getByLabel("Game title").press("Tab");
+    // Preserve the status sequence and copied fixture on failure; a stale status alone does not prove the save failed.
     await page.evaluate(() => {
       const status = document.querySelector("#host-status");
       if (status) new MutationObserver(() => console.info("DIAG5458 status", status.textContent === "Saved 1 file." ? "saved" : "other")).observe(status, { childList: true, characterData: true, subtree: true });
     });
     try {
       await command("Save All");
-      await expect(page.locator("#host-status")).toHaveText("DIAGNOSTIC FORCED FAILURE");
+      await expect(page.locator("#host-status")).toHaveText("Saved 1 file.");
     } catch (error) {
       try {
         const saved = readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"));
