@@ -1,7 +1,7 @@
 // Author-tool safety (#4584 path confinement, #4581 non-destructive regeneration).
 import { test } from "node:test";
 import { equal, ok, throws } from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -79,7 +79,9 @@ test("a failed staging write leaves the entire previous pack intact", () => {
   throws(() => replacePack(target, tree));
   equal(readFileSync(join(target, "pack.json"), "utf8"), "old manifest");
   equal(readFileSync(join(target, "files", "asset"), "utf8"), "old asset");
-  equal(readdirSync(base).filter((name) => name.startsWith(".opening-stage-")).length, 0);
+  const stage = readdirSync(base).find((name) => name.startsWith(".opening-stage-"));
+  ok(stage);
+  equal(readFileSync(join(base, stage, "generated", "pack.json"), "utf8"), "new manifest");
 });
  
 test("a failed swap restores the entire previous pack", () => {
@@ -139,7 +141,7 @@ test("a post-preflight symlink cannot cause cleanup outside the pack", () => {
   equal(readFileSync(join(outside, "asset"), "utf8"), "outside");
   equal(readFileSync(join(base, "original-files", "asset"), "utf8"), "old asset");
   equal(readFileSync(join(target, "pack.json"), "utf8"), "old manifest");
-  equal(readdirSync(base).filter((name) => name.startsWith(".opening-stage-")).length, 0);
+  ok(readdirSync(base).some((name) => name.startsWith(".opening-stage-")));
 });
 
 test("a pack modified during staging is restored rather than replaced", () => {
@@ -168,7 +170,7 @@ test("a pack modified during staging is restored rather than replaced", () => {
   equal(run.status, 1);
   ok(run.stderr.includes("changed during staging"), run.stderr);
   equal(readFileSync(join(target, "pack.json"), "utf8"), "artist edit");
-  equal(readdirSync(base).filter((name) => name.startsWith(".opening-stage-")).length, 0);
+  ok(readdirSync(base).some((name) => name.startsWith(".opening-stage-")));
 });
  
 test("failed publication and rollback report both errors and preserve the backup", () => {
@@ -233,9 +235,68 @@ test("catalog generation refuses to scan during the pack swap", () => {
   equal(run.status, 0, run.stderr);
   equal(readFileSync(join(target, "pack.json"), "utf8"), "new");
   equal(existsSync(join(root, "content", "catalog.json")), false);
-  equal(readdirSync(join(root, "content", "basic-demo")).filter((name) => name.startsWith(".opening-stage-")).length, 0);
+  const stage = readdirSync(join(root, "content", "basic-demo")).find((name) => name.startsWith(".opening-stage-"));
+  ok(stage);
+  equal(readFileSync(join(root, "content", "basic-demo", stage, "previous", "pack.json"), "utf8"), "old manifest");
 });
 
+test("a replacement inserted in the previous pack during publication is never deleted", () => {
+  const base = temp("tkr-pack-cleanup-race-");
+  const target = join(base, "pack");
+  mkdirSync(join(target, "files"), { recursive: true });
+  writeFileSync(join(target, "pack.json"), "old manifest");
+  writeFileSync(join(target, "files", "asset"), "old asset");
+  const script = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      const result = rename(from, to);
+      if (from.endsWith("/generated")) {
+        const backup = from.slice(0, -"/generated".length) + "/previous/files/asset";
+        fs.renameSync(backup, backup + ".original");
+        fs.writeFileSync(backup, "artist replacement");
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+    const { replacePack } = await import(${JSON.stringify(new URL("../basic-demo-opening/author.mjs", import.meta.url).href)});
+    replacePack(${JSON.stringify(target)}, new Map([["pack.json", "new"], ["files/asset", "new"]]));
+  `;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  equal(run.status, 0, run.stderr);
+  const stage = readdirSync(base).find((name) => name.startsWith(".opening-stage-"));
+  ok(stage);
+  const backup = join(base, stage, "previous", "files");
+  equal(readFileSync(join(backup, "asset"), "utf8"), "artist replacement");
+  equal(readFileSync(join(backup, "asset.original"), "utf8"), "old asset");
+});
+ 
+test("the author CLI uses the catalog lock through a symlinked parent", () => {
+  const root = temp("tkr-pack-cli-");
+  const tools = join(root, "tools", "content");
+  mkdirSync(tools, { recursive: true });
+  cpSync(resolve("tools/content/basic-demo-opening"), join(tools, "basic-demo-opening"), { recursive: true });
+  cpSync(resolve("tools/content/lock.mjs"), join(tools, "lock.mjs"));
+  cpSync(resolve("LICENSE"), join(root, "LICENSE"));
+  symlinkSync(resolve("node_modules"), join(root, "node_modules"), "dir");
+  symlinkSync(resolve("media"), join(root, "media"), "dir");
+  mkdirSync(join(root, "content", "basic-demo", "opening"), { recursive: true });
+  symlinkSync(resolve("content/library"), join(root, "content", "library"), "dir");
+  const alias = join(root, "alias");
+  symlinkSync(join(root, "content", "basic-demo"), alias, "dir");
+  const target = join(root, "content", "basic-demo", "opening");
+  writeFileSync(join(target, "pack.json"), "old manifest");
+  const lock = join(root, "content", "catalog.json.generate.lock");
+  writeFileSync(lock, "other process");
+  const author = realpathSync(join(tools, "basic-demo-opening", "author.mjs"));
+  const run = spawnSync(process.execPath, [author], { env: { ...process.env, TKR_CONTENT_PACK_DIR: join(alias, "opening") }, encoding: "utf8" });
+  equal(run.status, 1, run.stderr);
+  ok(run.stderr.includes("already running"), run.stderr);
+  equal(readFileSync(join(target, "pack.json"), "utf8"), "old manifest");
+  equal(readFileSync(lock, "utf8"), "other process");
+});
+ 
 test("an unexpected empty directory is preserved", () => {
   const target = temp("tkr-pack-directory-");
   mkdirSync(join(target, "artist"));
