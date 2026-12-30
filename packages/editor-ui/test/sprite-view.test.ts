@@ -846,6 +846,46 @@ test("undo after point removal quarantines the draft instead of moving it to ano
   }
 });
 
+test("same-count external polygon reorder leaves pending coordinate unplaced", async () => {
+  const s = await setup("character", "Chrs/reorder-point-draft.tem", exampleCharacter());
+  const { handle, graphics } = await showActivation(s);
+  const x = (number: number): HTMLInputElement => {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`)!;
+    return graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`)!;
+  };
+  try {
+    await act(() => {
+      x(3).focus();
+      x(3).value = "";
+      x(3).dispatchEvent(new Event("input", { bubbles: true }));
+      x(3).blur();
+      [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove point 1")!.click();
+    });
+    await act(async () => { await setImmediate(); });
+    equal(x(2).value, "");
+    const bases = s.doc.getSnapshot().vectorBases!.map((base) => ({ points: [...base.points] }));
+    const before = [...bases[1]!.points];
+    bases[1] = { points: [before[1]!, before[0]!, ...before.slice(2)] };
+    await act(() => { ok(s.doc.apply({ type: "set-sprite-bases", bases }).ok); });
+    equal(x(2).value, String(before[0]!.x), "the draft is not attached to the replacement point");
+    ok([...graphics.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("unplaced coordinate")));
+    let saves = 0;
+    const save = s.doc.save.bind(s.doc);
+    s.doc.save = async () => { saves += 1; return save(); };
+    await act(() => {
+      x(2).value = "0";
+      x(2).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await setImmediate(); });
+    await act(() => [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
+    await act(async () => { await setImmediate(); });
+    equal(saves, 0, "save refuses until the unplaced draft is resolved");
+  } finally {
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
 test("undo during another polygon acknowledgement does not move or save a draft", async () => {
   const path = "Chrs/undo-during-other-polygon.tem";
   const s = await setup("character", path, exampleCharacter());
@@ -874,12 +914,15 @@ test("undo during another polygon acknowledgement does not move or save a draft"
       if (command.type === "set-sprite-bases") { started.resolve(); await gate.promise; }
       return result;
     });
+    await act(() => button("Collision polygon").click());
+    const collisionBefore = s.doc.getSnapshot().vectorBases![0]!.points[0]!.x;
     await act(() => {
-      button("Collision polygon").click();
       field(1).value = "42";
       field(1).dispatchEvent(new Event("input", { bubbles: true }));
     });
     await started.promise;
+    equal(s.doc.getSnapshot().vectorBases![0]!.points[0]!.x, 42, "the pending edit changed collision geometry");
+    ok(collisionBefore !== 42);
     await act(() => {
       ok(s.doc.undo().ok, "undo the collision edit");
       ok(s.doc.undo().ok, "undo the activation removal");
@@ -945,8 +988,10 @@ test("an external point shift during a queued no-op leaves the draft unplaced", 
       bases[1] = { points: bases[1]!.points.slice(1) };
       ok(apply({ type: "set-sprite-bases", bases }).ok);
     });
+    const editCount = s.doc.getSnapshot().edits.length;
     gate.resolve();
     await act(async () => { await setImmediate(); });
+    equal(s.doc.getSnapshot().edits.length, editCount, "the no-op removal adds no history entry");
     equal(s.doc.getSnapshot().vectorBases![1]!.points.length, 3);
     ok(x(2).value !== "", "the draft was not transferred to the next point");
     ok([...graphics.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("unplaced coordinate")));

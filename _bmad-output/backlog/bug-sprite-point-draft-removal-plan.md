@@ -15,8 +15,8 @@ Keep each unfinished coordinate with its polygon point when an earlier point is 
 
 ## Design Notes
 
-After successful removal, discard drafts on the removed point and shift later draft keys and related refusal state with their points. A refused or no-op removal leaves drafts untouched. When an external structural change such as Undo makes the point identity uncertain, retain the text as an unplaced draft, explain the problem, and refuse saving until it is discarded. Track acknowledged structural changes per polygon so an unrelated pending edit cannot hide an external shift. Discard must not focus a coordinate on another polygon.
+After successful removal, discard drafts on the removed point and shift later draft keys and related refusal state with their points. A refused or no-op removal leaves drafts untouched. When an external polygon change makes point identity uncertain, retain the text as an unplaced draft, explain the problem, and refuse saving until it is discarded. Compare each polygon against its acknowledged and pending local geometry, including same-count changes, so an unrelated pending edit cannot hide an external shift. Discard must not focus a coordinate on another polygon.
 
 ## Verification
 
-Run the focused sprite removal, draft, interleaved undo, external shift, no-op, cross-polygon focus, and save cases. The original stale-snapshot regression was also perturbed and failed on the edited coordinate before restoration.
+Run the focused sprite removal, draft, interleaved undo, same-count reorder, external shift, no-op, cross-polygon focus, and save cases. The original stale-snapshot regression was also perturbed and failed on the edited coordinate before restoration.
