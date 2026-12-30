@@ -556,6 +556,26 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     return () => globalThis.clearInterval(timer);
   }, [previewPlaying, preview.frames, preview.delay]);
   const bases = snapshot.vectorBases ?? [];
+  const observedPointCounts = useRef(bases.map((base) => base.points.length));
+  const pointCounts = bases.map((base) => base.points.length);
+  // External structural edits do not identify surviving vertices, so keep drafts unplaced rather than attach them to the wrong point.
+  if (pendingBaseCommands.current === 0) {
+    for (const [key, draft] of pointDrafts.current) {
+      if (!key.startsWith("point:") || observedPointCounts.current[draft.baseIndex] === pointCounts[draft.baseIndex]) continue;
+      pointDrafts.current.delete(key);
+      appearanceDraftFailures.current.delete(key);
+      draftBoxes.current.delete(key);
+      if (focusedPoint.current === key) focusedPoint.current = null;
+      if (draft.committed) continue;
+      const detached = `detached-point:${draft.sequence}`;
+      pointDrafts.current.set(detached, draft);
+      appearanceDraftFailures.current.set(detached, {
+        value: draft.value,
+        message: `The polygon changed; discard the unplaced coordinate ${draft.value === "" ? "(empty)" : `"${draft.value}"`} before saving.`,
+      });
+    }
+  }
+  observedPointCounts.current = pointCounts;
   const baseStructureDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseStructureCount > 0 || pendingBaseStructureCommands.current > 0;
   const baseCoordinatesDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCount > 0 || pendingBaseRemovalCommands.current > 0;
   const baseDraft = useRef(copiedBases(bases));
@@ -663,11 +683,14 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       const operation = queuedBaseEdits.current.shift();
       if (operation === undefined) return;
       const committed = copiedBases(doc.getSnapshot().vectorBases ?? []);
+      const changed = operation(committed);
+      if (removedPoint !== undefined && (changed[removedPoint.baseIndex]?.points.length ?? 0) === (committed[removedPoint.baseIndex]?.points.length ?? 0)) return;
       const success = await submit(
-        { type: "set-sprite-bases", bases: copiedBases(operation(committed)) },
+        { type: "set-sprite-bases", bases: copiedBases(changed) },
         coordinateDraft?.key,
         coordinateDraft?.value,
       );
+      if (structural && success) observedPointCounts.current = (doc.getSnapshot().vectorBases ?? []).map((base) => base.points.length);
       if (coordinateDraft !== undefined && success) finishPointDraft(coordinateDraft.key, coordinateDraft.sequence);
       if (clearDraftBase !== undefined && success) clearPointDraftsForBase(clearDraftBase);
       if (removedPoint !== undefined && success) {
@@ -789,7 +812,8 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     draftValues.current = next;
     setDrafts(next);
     setFeedback("");
-    if (box?.isConnected === true) box.focus();
+    const pointBase = /^point:(\d+):/.exec(refusedDrafts[0]!);
+    if (box?.isConnected === true && (pointBase === null || Number(pointBase[1]) === selectedBase)) box.focus();
   };
   const refusedLine = refusedDrafts.length > 0 && <p class="tkr-board-object-problem">
     <span id={`${formId}-appearance-problem`} role="alert">{appearanceDraftFailures.current.get(refusedDrafts[0]!)?.message ?? "A polygon point needs a whole number."}</span>{" "}

@@ -798,6 +798,139 @@ test("a refused removal keeps drafts and removing their own point clears them", 
   }
 });
 
+test("undo after point removal quarantines the draft instead of moving it to another point", async () => {
+  const path = "Chrs/undo-remove-draft.tem";
+  const s = await setup("character", path, exampleCharacter());
+  const original = s.doc.getSnapshot().vectorBases![1]!.points.map((point) => ({ ...point }));
+  const initialBytes = s.host.bytesOf(path);
+  const { handle, graphics } = await showActivation(s);
+  const x = (number: number): HTMLInputElement => {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`);
+    ok(label !== undefined);
+    const field = graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`);
+    ok(field !== null);
+    return field;
+  };
+  try {
+    await act(() => {
+      x(3).focus();
+      x(3).value = "";
+      x(3).dispatchEvent(new Event("input", { bubbles: true }));
+      x(3).blur();
+      [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove point 1")!.click();
+    });
+    await act(async () => { await setImmediate(); });
+    equal(x(2).value, "");
+    await act(() => { ok(s.doc.undo().ok); });
+    equal(x(2).value, String(original[1]!.x), "the restored point does not inherit the draft");
+    equal(x(3).value, String(original[2]!.x), "the unplaced draft is not attached to any point");
+    ok([...graphics.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("unplaced coordinate")));
+    await act(() => [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.host.bytesOf(path), initialBytes, "save refuses the unplaced draft");
+    await act(() => graphics.querySelector<HTMLButtonElement>(".tkr-discard-text")!.click());
+    await act(() => {
+      x(3).value = "0";
+      x(3).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, [original[0], original[1], { ...original[2], x: 0 }, ...original.slice(3)]);
+    await act(() => [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
+    await act(async () => { await setImmediate(); });
+    notDeepEqual(s.host.bytesOf(path), initialBytes);
+    deepEqual(s.host.bytesOf(path), s.doc.serialize(), "save writes the corrected coordinate on the intended point");
+  } finally {
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
+test("a queued no-op removal does not shift an unfinished draft", async () => {
+  const s = await setup("character", "Chrs/noop-remove-draft.tem", exampleCharacter());
+  const initialBytes = s.host.bytesOf("Chrs/noop-remove-draft.tem");
+  const apply = s.doc.apply.bind(s.doc);
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  let first = true;
+  replaceApply(s.doc, async (command) => {
+    const result = apply(command);
+    if (first && command.type === "set-sprite-bases") {
+      first = false;
+      started.resolve();
+      await gate.promise;
+    }
+    return result;
+  });
+  const { handle, graphics } = await showActivation(s);
+  const x = (number: number): HTMLInputElement => {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`);
+    ok(label !== undefined);
+    const field = graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`);
+    ok(field !== null);
+    return field;
+  };
+  try {
+    await act(() => {
+      x(1).value = "42";
+      x(1).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await started.promise;
+    await act(() => {
+      x(2).value = "";
+      x(2).dispatchEvent(new Event("input", { bubbles: true }));
+      [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove point 1")!.click();
+      const bases = s.doc.getSnapshot().vectorBases!.map((base) => ({ points: [...base.points] }));
+      bases[1] = { points: bases[1]!.points.slice(0, 3) };
+      ok(apply({ type: "set-sprite-bases", bases }).ok);
+    });
+    gate.resolve();
+    await act(async () => { await setImmediate(); });
+    equal(s.doc.getSnapshot().vectorBases![1]!.points.length, 3);
+    equal(x(2).value, "", "the no-op did not shift the existing draft");
+    await act(() => [...s.el.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.host.bytesOf("Chrs/noop-remove-draft.tem"), initialBytes, "the retained draft still blocks save");
+  } finally {
+    gate.resolve();
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
+test("discarding a draft after switching polygons never focuses the other polygon", async () => {
+  const s = await setup("character", "Chrs/switch-polygon-draft.tem", exampleCharacter());
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  const apply = s.doc.apply.bind(s.doc);
+  replaceApply(s.doc, async (command) => {
+    if (command.type === "set-sprite-bases") { started.resolve(); await gate.promise; }
+    return apply(command);
+  });
+  const { handle, graphics } = await showActivation(s);
+  try {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === "Point 3 X")!;
+    const field = graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`)!;
+    await act(() => {
+      field.focus();
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+      [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove point 1")!.click();
+    });
+    await started.promise;
+    await act(() => [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Collision polygon")!.click());
+    gate.resolve();
+    await act(async () => { await setImmediate(); });
+    const discard = graphics.querySelector<HTMLButtonElement>(".tkr-discard-text")!;
+    await act(() => { discard.focus(); discard.click(); });
+    ok(!(document.activeElement instanceof HTMLInputElement), "discard does not focus a coordinate in the other polygon");
+  } finally {
+    gate.resolve();
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
 test("deferred double removal waits for fresh point indices", async () => {
   const s = await setup("character", "Chrs/deferred-double-remove.tem", exampleCharacter());
   const bases = s.doc.getSnapshot().vectorBases!.map((base) => ({ points: base.points.map((point) => ({ ...point })) }));
