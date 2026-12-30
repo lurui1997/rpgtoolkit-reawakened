@@ -1,8 +1,12 @@
 ---
 title: "Limit BASIC DEMO checker exceptions"
 ticket: 212
-status: review
+status: done
 ---
+
+## Completion
+
+Fixed by [PR #5475](https://github.com/tk-reawakened/rpgtoolkit-reawakened/pull/5475), merged as `e6b70b0c0493bf25072c0cdf4bfa9b20cfc82746`. Issue #5459 is closed and its project status is done.
 
 ## Audit
 
