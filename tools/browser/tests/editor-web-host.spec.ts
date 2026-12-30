@@ -72,6 +72,54 @@ test("browser host mounts the shared settings view and keeps CSP quiet while edi
   await expect.poll(() => page.evaluate(() => (window as ProofWindow).__tkrCspViolations ?? [])).toEqual([]);
 });
 
+test("adding a sprite point preserves an unplaced draft until discarded (#5492)", async ({ page }) => {
+  const targetPath = "Chrs/target.tem";
+  await installFolderPicker(page, [
+    { path: "Main/example.gam", bytes: validMain },
+    { path: targetPath, bytes: validCharacter },
+    { path: "Chrs/source.tem", bytes: validCharacter },
+  ]);
+  await page.goto("/tools/browser/editor-web/index.html");
+  await waitForFolderPicker(page);
+  await page.getByRole("button", { name: "Open project folder" }).click();
+  await expect(page.getByLabel("Game title")).toBeVisible();
+  await page.getByRole("button", { name: "Files", exact: true }).click();
+  const folder = page.getByRole("treeitem", { name: /^Chrs, folder/ });
+  if (await folder.getAttribute("aria-expanded") === "false") await folder.press("ArrowRight");
+  const open = async (name: string): Promise<void> => {
+    await page.getByRole("treeitem", { name: new RegExp(`^${name}\\.tem, character editor`) }).press("Enter");
+    const inspector = page.getByRole("complementary", { name: "Character inspector", exact: true });
+    await inspector.getByRole("button", { name: "Edit appearance" }).click();
+    await inspector.getByRole("button", { name: "Activation polygon", exact: true }).click();
+    const points = inspector.locator("details.tkr-sprite-points");
+    if (await points.getAttribute("open") === null) await points.locator("summary").click();
+  };
+  await open("source");
+  await page.getByLabel("Point 2 X", { exact: true }).fill("72");
+  await page.getByLabel("Point 2 X", { exact: true }).blur();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expectSaved(page);
+
+  await open("target");
+  const before = await readStoredBytes(page, { rootKey: "__tkrTestFolder", path: targetPath }, { missingAttempts: 10 });
+  expect(before).not.toBeNull();
+  await page.getByLabel("Point 3 X", { exact: true }).fill("");
+  await page.getByLabel("Point 3 X", { exact: true }).blur();
+  await page.getByLabel("Import bases from another sprite").fill("Chrs/source.tem");
+  await page.getByRole("button", { name: "Import both bases" }).click();
+  const warning = page.getByRole("alert").filter({ hasText: "unplaced coordinate" });
+  await expect(warning).toBeVisible();
+  await page.getByRole("button", { name: "Add polygon point at origin" }).click();
+  await expect(warning).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(warning).toBeVisible();
+  expect(await readStoredBytes(page, { rootKey: "__tkrTestFolder", path: targetPath }, { missingAttempts: 10 })).toEqual(before);
+  await page.locator(".tkr-discard-text").click();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expectSaved(page);
+  expect(await readStoredBytes(page, { rootKey: "__tkrTestFolder", path: targetPath }, { missingAttempts: 10 })).not.toEqual(before);
+});
+
 test("Files focus keeps header and keyboard Save on the active document", async ({ page }) => {
   await installFolderPicker(page, [
     { path: "Main/example.gam", bytes: validMain },
