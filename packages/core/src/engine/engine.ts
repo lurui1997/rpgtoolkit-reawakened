@@ -4916,6 +4916,9 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
   function applyQueuedInputRecords(consumed: InputRecord[]): void {
     const records = takeQueuedInputs(state.time.tick);
     for (const record of records) {
+      if (record.event.kind !== "gamepad" && record.event.kind !== "host.gamepads" && state.input.pendingGamepads.length > 0) {
+        processPendingGamepadEvents();
+      }
       if (record.event.kind === "host.display" && state.input.pendingPointerUps.length > 0) {
         routePointerUpActivations(state);
       }
@@ -4965,6 +4968,7 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
         delete state.ui.a11yAnnouncements;
         if (!state.ui.surfaceResultsPending) {
           state.ui.surfaceActivated = state.ui.surfaceActivationQueue.shift() ?? null;
+          if (state.ui.surfaceActivated?.inputSeq != null) state.engine.uiClaims = [state.ui.surfaceActivated.inputSeq];
           state.ui.surfaceCancelled = false;
           state.ui.surfaceCancelledSeq = null;
           state.ui.surfaceCancelledOwner = null;
@@ -4986,7 +4990,7 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
         const pendingSurfaceSeqs = [state.ui.surfaceActivated?.inputSeq, ...state.ui.surfaceActivationQueue.map((claim) => claim.inputSeq), state.ui.surfaceCancelledSeq];
         // `get()` and `clearBuffer()` claims made during threads are pruned before rebuilding waits-phase claims.
         pruneClaimed(state.input, (state.engine.claims ?? []).filter((seq) => !pendingSurfaceSeqs.includes(seq)));
-        state.engine.claims = state.ui.surfaceActivationQueue.flatMap((claim) => claim.inputSeq === null ? [] : [claim.inputSeq]);
+        state.engine.claims = [...(state.engine.uiClaims ?? []), ...state.ui.surfaceActivationQueue.flatMap((claim) => claim.inputSeq === null ? [] : [claim.inputSeq])];
         if (state.engine.claims.length > 0) state.engine.uiClaims = [...state.engine.claims];
         const videoBefore = state.engine.video;
         runWaitsPhase(state.vm, phaseView(), defaultWaitPoll, (seq, discardBefore) => {
@@ -5193,6 +5197,9 @@ export function createEngine(init: EngineInit): WithProjectFonts<Engine | OnRequ
           const priorCancellationOwner = state.ui.surfaceCancelledOwner;
           for (let at = 0; at < deferred.length;) {
             const earlier = deferred[at]!;
+            if (earlier.event.kind !== "gamepad" && earlier.event.kind !== "host.gamepads" && state.input.pendingGamepads.length > 0) {
+              processPendingGamepadEvents();
+            }
             if (applyHostStateEvent(earlier.event)) {
               consumed.push(earlier);
               deferred.splice(at, 1);

@@ -627,6 +627,10 @@ test("UI schema 10 migrates the activation queue and schema 11 validates it", ()
   const invalid = JSON.parse(saved) as { ui: Record<string, unknown> };
   invalid.ui.surfaceActivationQueue = [null];
   throws(() => restoreGameState(JSON.stringify(invalid)), /surfaceActivationQueue/);
+  for (const inputSeq of [0, -1]) {
+    invalid.ui.surfaceActivationQueue = [{ ...migrated.ui.surfaceActivationQueue[0], inputSeq }];
+    throws(() => restoreGameState(JSON.stringify(invalid)), /surfaceActivationQueue/);
+  }
 });
 test("UI schema 9 migration populates default preferences and v10 round-trips and validates", () => {
   const state = createGameState({ seed: 10 });

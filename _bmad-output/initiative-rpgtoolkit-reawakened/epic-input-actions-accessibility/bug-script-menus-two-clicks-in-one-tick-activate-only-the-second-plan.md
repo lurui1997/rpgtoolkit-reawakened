@@ -32,9 +32,10 @@ context: []
 - `packages/core/test/engine.test.ts` exercises ordered pointer activations, repeated keyboard and controller confirms, unrelated keys, replay hashes and a queued snapshot. `save-migration.test.ts` covers migration and malformed queues.
 - UI schema 11 changes canonical state hashes and save lengths. The battle-script, media-package, Epic 8, battle-save and Save/Load goldens were recorded through their owning single-case commands. Epic 8 changed only state hashes; Save/Load changed only state hashes and save length.
 - The closing baseline and ledger remain unrecorded: its CLI runs every full 600-tick game at three batch sizes, with no scene selector. A full closing record is prohibited by the fast-check instruction; do not merge until its owner runs and reviews `pnpm closing:record` and verifies `pnpm closing`.
+- Independent review found that a queued index could reach a replacement menu, mixed gamepad and pointer input could be reordered, promoted claims could leak through `Get()`, and restore accepted nonpositive claim sequences. The implementation now remaps claims by item identity or discards them on surface replacement, drains controller batches before other inputs, reserves promoted claims, and rejects invalid sequences. Regression tests reproduce all four failures and exercise a real save/load continuation.
 
 ## Verification
 
 - Focused author-surface, migration, replay and related tests passed; core test TypeScript compilation passed.
 - Battle-script, media-package, battle-save and Epic 8 baseline checks passed after deliberate recording. `node tools/fixtures/saveload/record.mjs --check` passed after recording.
-- Closing baseline remains outstanding as noted above; independent review is arranged by the parent.
+- The focused review regressions and adjacent surface/controller tests pass, as does core test TypeScript compilation. Closing and full headless golden baselines remain outstanding; the parent will arrange a fresh independent review.

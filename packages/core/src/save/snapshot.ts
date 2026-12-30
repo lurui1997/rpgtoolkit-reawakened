@@ -761,7 +761,7 @@ function migrateUi(record: Record<string, unknown>, schema: Record<string, unkno
     const value = claim as Record<string, unknown>;
     return !Number.isSafeInteger(value.owner) || typeof value.surfaceId !== "string" || typeof value.itemId !== "string" ||
       !Number.isSafeInteger(value.index) || (value.action !== null && typeof value.action !== "string") ||
-      (value.inputSeq !== null && !Number.isSafeInteger(value.inputSeq)) || typeof value.cancelled !== "boolean";
+      (value.inputSeq !== null && (!Number.isSafeInteger(value.inputSeq) || (value.inputSeq as number) < 1)) || typeof value.cancelled !== "boolean";
   })) {
     shapeError("the snapshot's UI surfaceActivationQueue must be an array of claims");
   }
