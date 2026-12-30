@@ -31,6 +31,8 @@ The calls are valid when `stock_battle` is loaded: its startup assigns `special`
 
 The project index can include resolved package startup programs, but the CLI's project reader currently passes an empty package catalogue, and the linter checks callable names within each program rather than across package startup programs. A complete fix needs an evidence-backed way to provide the effective package catalogue and use its startup bindings, and a defined behavior for the original positional invocation, which does not select a project.
 
+The existing `--project` option accepts a running `.gam` file, not a content-pack manifest. The checked-in BASIC DEMO is an uninstalled content pack: `opening/pack.json` records `start.packagePlugins`, but `opening/files` has no `.gam`. Treating that manifest as a project or adding a package-context option would extend the TOOL-3 CLI contract; neither behavior is currently specified. A separately materialized project must resolve its actual packages, rather than assuming the pack's declared defaults remain installed.
+
 ## References
 
 - issue — https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5454
