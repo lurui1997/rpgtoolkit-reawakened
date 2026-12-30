@@ -422,6 +422,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
   const [feedback, setFeedback] = useState("");
   const [dragPreview, setDragPreview] = useState<{ readonly index: number; readonly point: ActorPoint } | null>(null);
   const draggingPoint = useRef<number | null>(null);
+  const dragOrigin = useRef<{ readonly baseIndex: number; readonly version: number } | null>(null);
   const dragCoordinate = useRef<ActorPoint | null>(null);
   const suppressClick = useRef(false);
   const blockedPointerId = useRef<number | null>(null);
@@ -1233,6 +1234,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       const index = Number(indexValue);
       event.preventDefault();
       draggingPoint.current = index;
+      dragOrigin.current = { baseIndex: selectedBase, version: pointVersions.current[selectedBase] ?? 0 };
       dragCoordinate.current = selected.points[index] ?? null;
       setDragPreview({ index, point: selected.points[index]! });
       try {
@@ -1255,8 +1257,11 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       const index = draggingPoint.current;
       if (index === null) return;
       const point = spritePoint(event.currentTarget, event.clientX, event.clientY) ?? dragCoordinate.current;
-      if (point !== null) movePoint(index, point);
+      const origin = dragOrigin.current;
+      if (point !== null && origin !== null && origin.baseIndex === selectedBase
+        && origin.version === (pointVersions.current[selectedBase] ?? 0)) movePoint(index, point);
       draggingPoint.current = null;
+      dragOrigin.current = null;
       dragCoordinate.current = null;
       setDragPreview(null);
       suppressClick.current = true;
@@ -1264,6 +1269,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       if (blockedPointerId.current === event.pointerId) finishBlockedPointer(event.pointerId, false);
       suppressClick.current = false;
       draggingPoint.current = null;
+      dragOrigin.current = null;
       dragCoordinate.current = null;
       setDragPreview(null);
     }} onLostPointerCapture={(event) => {

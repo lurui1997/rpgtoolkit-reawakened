@@ -1550,6 +1550,67 @@ test("coordinate input cannot retarget a shifted vertex during pending removal",
   s.el.remove();
 });
 
+test("a drag spanning a reordered import cannot move or add a point", { timeout: 5000 }, async () => {
+  const s = await setup("character", "Chrs/import-drag.tem", exampleCharacter());
+  const sourcePath = "Chrs/import-drag-source.tem";
+  await s.host.fs.writeProject("memory-project", sourcePath, exampleCharacter());
+  const source = await openSpriteDocument("character", s.host.fs, createDocumentIdentity("memory-project", sourcePath));
+  if (!source.ok) throw new Error("could not open import source");
+  const bases = source.document.getSnapshot().vectorBases!.map((base) => ({ points: [...base.points] }));
+  const points = bases[1]!.points;
+  bases[1] = { points: [points[1]!, points[0]!, ...points.slice(2)] };
+  ok(source.document.apply({ type: "set-sprite-bases", bases }).ok);
+  ok((await s.host.fs.writeProject("memory-project", sourcePath, source.document.serialize())).ok);
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  const readProject = s.host.fs.readProject.bind(s.host.fs);
+  const delayedFs = s.host.fs as unknown as { readProject: typeof s.host.fs.readProject };
+  delayedFs.readProject = async (projectId, assetPath) => {
+    if (assetPath === sourcePath) { started.resolve(); await gate.promise; }
+    return readProject(projectId, assetPath);
+  };
+  const { handle, graphics } = await showActivation(s);
+  const svg = s.el.querySelector<SVGSVGElement>(".tkr-sprite-base-canvas");
+  ok(svg !== null);
+  Object.defineProperty(svg, "getScreenCTM", { value: () => ({ inverse: () => ({}) }) });
+  Object.defineProperty(svg, "createSVGPoint", { value: () => ({
+    x: 0, y: 0, matrixTransform() { return { x: this.x, y: this.y }; },
+  }) });
+  const pointer = (type: string, x = 0, y = 0): Event => {
+    const event = new Event(type, { bubbles: true });
+    Object.defineProperties(event, {
+      pointerId: { value: 73 }, clientX: { value: x }, clientY: { value: y },
+    });
+    return event;
+  };
+  try {
+    await input(graphics, 'input[placeholder="Chrs/hero.tem or Item/key.itm"]', sourcePath);
+    const vertex = svg.querySelector('[data-point-index="1"]');
+    ok(vertex !== null);
+    await act(() => { vertex.dispatchEvent(pointer("pointerdown", 2, 3)); });
+    await act(() => [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Import both bases")!.click());
+    await started.promise;
+    gate.resolve();
+    await act(async () => { await setImmediate(); });
+    await act(() => {
+      svg.dispatchEvent(pointer("pointerup", 12, 13));
+      svg.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 12, clientY: 13 }));
+    });
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, bases[1]!.points, "the stale drag and click cannot change imported geometry");
+    const next = svg.querySelector('[data-point-index="1"]');
+    ok(next !== null);
+    await act(() => { next.dispatchEvent(pointer("pointerdown", 2, 3)); });
+    await act(() => { svg.dispatchEvent(pointer("pointerup", 12, 13)); });
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points[1], { x: 12, y: 13 }, "a fresh drag still works");
+  } finally {
+    gate.resolve();
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
 test("reordered import fences stale coordinate input and preserves the unfinished draft", { timeout: 5000 }, async () => {
   const path = "Chrs/reordered-import.tem";
   const sourcePath = "Chrs/reordered-source.tem";
@@ -1575,6 +1636,9 @@ test("reordered import fences stale coordinate input and preserves the unfinishe
     const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`)!;
     return graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`)!;
   };
+  let saves = 0;
+  const save = s.doc.save.bind(s.doc);
+  s.doc.save = async () => { saves += 1; return save(); };
   try {
     await act(() => {
       x(3).focus();
@@ -1587,10 +1651,13 @@ test("reordered import fences stale coordinate input and preserves the unfinishe
     await started.promise;
     equal(x(2).disabled, true);
     await act(() => { x(2).value = "71"; x(2).dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
+    equal(saves, 0, "save waits for the pending import");
     gate.resolve();
     await act(async () => { await setImmediate(); });
     deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, bases[1]!.points, "the old row did not overwrite the imported vertex");
     ok([...graphics.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("unplaced coordinate")), "the old unfinished draft remains visible");
+    equal(saves, 0, "save refuses the unplaced draft after import");
     await act(() => graphics.querySelector<HTMLButtonElement>(".tkr-discard-text")!.click());
     equal(x(2).disabled, false);
     await act(() => { x(2).value = "72"; x(2).dispatchEvent(new Event("input", { bubbles: true })); });
@@ -1598,6 +1665,7 @@ test("reordered import fences stale coordinate input and preserves the unfinishe
     deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, [points[1], { ...points[0], x: 72 }, ...points.slice(2)]);
     await act(() => [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
     await act(async () => { await setImmediate(); });
+    equal(saves, 1, "save runs after the draft is resolved");
     deepEqual(s.host.bytesOf(path), s.doc.serialize());
   } finally {
     gate.resolve();
