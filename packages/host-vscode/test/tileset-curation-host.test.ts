@@ -555,6 +555,60 @@ for (const timing of ["after notification", "before notification", "during save"
   }
 });
 
+for (const scenario of ["included", "included without save participants", "unverifiable"] as const) test(`native save handles a pending nudge when the snapshot is ${scenario}`, async () => {
+  const { host, workspace, context, gamePort } = fixture();
+  const provider = createNativeTerrainTextEditorProvider(
+    context, () => "", () => workspace.history,
+    () => { throw new Error("This test does not run the game"); },
+    () => createBrowserSession(), gamePort,
+  );
+  const panel = fake.createPanel();
+  let text = `${sceneText}\nplacedPacks:\n  - {instanceId: lamp, pack: Packs/a.tkrpack, asset: lamp, floor: ground, x: 0, y: 0}\n`;
+  let version = 1;
+  let dirty = true;
+  const document = {
+    uri: new fake.Uri("/project/Boards/A.tkrscn"), get version() { return version; }, get isDirty() { return dirty; }, isClosed: false,
+    getText: () => text, positionAt: (offset: number) => offset,
+  } as unknown as vscode.TextDocument;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  fake.state.warnings.length = 0;
+  fake.state.apply = async ({ change }) => {
+    started.resolve();
+    await release.promise;
+    text = text.slice(0, change.range.start) + change.text + text.slice(change.range.end);
+    version += 1;
+    return true;
+  };
+  try {
+    await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
+    const nudge = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
+    await started.promise;
+    if (scenario !== "included without save participants") for (const listener of fake.state.willSaveListeners) listener({ document });
+    release.resolve();
+    await nudge;
+    if (scenario !== "unverifiable") ok((await host.fs.writeProject(projectId, "Boards/A.tkrscn", new TextEncoder().encode(text))).ok);
+    dirty = false;
+    await Promise.all([...fake.state.saveListeners].map((listener) => listener(document)));
+    if (scenario === "unverifiable") {
+      match(fake.state.warnings[0] ?? "", /saved content could not be verified/);
+    } else {
+      equal(fake.state.warnings.length, 0);
+      const saved = await host.fs.readProject(projectId, "Boards/A.tkrscn");
+      ok(saved.ok);
+      const parsed = readScene(new TextDecoder().decode(saved.value));
+      ok(parsed.ok);
+      equal(parsed.scene.placedPacks?.[0]?.x, 1);
+    }
+  } finally {
+    release.resolve();
+    fake.state.apply = null;
+    panel.dispose();
+    for (const subscription of context.subscriptions) subscription.dispose();
+    workspace.dispose();
+  }
+});
+
 test("closing the first native scene preserves the owning game's staged edits for a second or reopened scene", async () => {
   const { host, workspace, context, gamePort } = fixture({
     "Boards/A.tkrscn": new TextEncoder().encode(sceneText),

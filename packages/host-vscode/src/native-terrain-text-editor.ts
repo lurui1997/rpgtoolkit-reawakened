@@ -56,7 +56,6 @@ export function createNativeTerrainTextEditorProvider(
   const sceneWrites = new Map<string, Promise<void>>();
   const pendingSceneEdits = new Map<string, number>();
   const sceneEditGenerations = new Map<string, number>();
-  const savingScenes = new Map<string, { readonly generation: number; readonly pending: boolean }>();
   /** Each open scene's asset re-read, called when a tileset document changes; a scene's own edits are not asset changes. */
   const assetReloads = new Set<() => Promise<void>>();
   /** A debounced read must not beat a save: saving is when the new bytes reach disk, so a save reads at once. */
@@ -115,22 +114,14 @@ export function createNativeTerrainTextEditorProvider(
     void task.then(() => { if (builds.get(key)?.promise === task) builds.delete(key); });
     return task;
   };
-  context.subscriptions.push(vscode.workspace.onWillSaveTextDocument(({ document }) => {
-    if (!document.uri.path.toLowerCase().endsWith(".tkrscn")) return;
-    const key = document.uri.toString();
-    savingScenes.set(key, { generation: sceneEditGenerations.get(key) ?? 0, pending: (pendingSceneEdits.get(key) ?? 0) > 0 });
-  }));
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(async (document) => {
     if (!document.uri.path.toLowerCase().endsWith(".tkrscn")) return;
     const key = document.uri.toString();
-    const saving = savingScenes.get(key);
-    savingScenes.delete(key);
-    let uncertain = saving?.pending === true || (saving !== undefined && saving.generation !== (sceneEditGenerations.get(key) ?? 0))
-      || (pendingSceneEdits.get(key) ?? 0) > 0;
+    let uncertain = (pendingSceneEdits.get(key) ?? 0) > 0;
     if (!uncertain && sceneEditGenerations.has(key)) {
       try {
         const saved = await vscode.workspace.fs.readFile(document.uri);
-        uncertain = new TextDecoder().decode(saved) !== document.getText();
+        uncertain = (pendingSceneEdits.get(key) ?? 0) > 0 || new TextDecoder().decode(saved) !== document.getText();
       } catch {
         uncertain = true;
       }
