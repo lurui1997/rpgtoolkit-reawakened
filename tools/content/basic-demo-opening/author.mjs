@@ -10,7 +10,7 @@
 // retain `generated` there too. Inspect and remove these directories manually once their contents are no longer needed.
 
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBattleAndCastData } from "./battle-data.mjs";
 import { createLibraryReader } from "./compose.mjs";
@@ -393,7 +393,9 @@ export function buildOpening() {
 }
 
 function listTree(directory, knownDirectories = null) {
-  if (!existsSync(directory)) return [];
+  const root = lstatSync(directory, { throwIfNoEntry: false });
+  if (!root) return [];
+  if (root.isSymbolicLink()) throw new Error(`refusing symlinked root ${directory}`);
   const files = [];
   function visit(path) {
     for (const entry of readdirSync(join(directory, path), { withFileTypes: true })) {
@@ -405,7 +407,6 @@ function listTree(directory, knownDirectories = null) {
       } else files.push(name);
     }
   }
-  if (lstatSync(directory).isSymbolicLink()) throw new Error(`refusing symlinked root ${directory}`);
   visit("");
   return files.sort();
 }
@@ -436,7 +437,9 @@ function replacePackLocked(directory, tree) {
   }
 
   function snapshot(root) {
-    if (!existsSync(root)) return null;
+    const stat = lstatSync(root, { throwIfNoEntry: false });
+    if (!stat) return null;
+    if (stat.isSymbolicLink()) throw new Error(`refusing symlinked root ${root}`);
     const paths = listTree(root, knownDirectories);
     const entries = [""];
     for (const path of knownDirectories) if (existsSync(join(root, path))) entries.push(path);
@@ -522,9 +525,10 @@ function main(argv) {
   if (lstatSync(PACK_DIRECTORY, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error(`refusing symlinked root ${PACK_DIRECTORY}`);
   }
-  let existing = PACK_DIRECTORY;
+  const parent = dirname(PACK_DIRECTORY);
+  let existing = parent;
   while (!existsSync(existing)) existing = dirname(existing);
-  const resolvedDirectory = resolve(realpathSync(existing), relative(existing, PACK_DIRECTORY));
+  const resolvedDirectory = join(resolve(realpathSync(existing), relative(existing, parent)), basename(PACK_DIRECTORY));
   const contentPath = relative(realpathSync(join(repoRoot, "content")), resolvedDirectory);
   const lockPath = contentPath !== "" && contentPath !== ".." && !contentPath.startsWith(`..${sep}`) && !isAbsolute(contentPath)
     ? join(repoRoot, "content", "catalog.json.generate.lock")

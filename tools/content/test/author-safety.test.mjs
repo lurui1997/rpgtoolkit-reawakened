@@ -315,7 +315,7 @@ test("the author CLI uses its resolved destination if the alias is repointed", (
     const realpath = fs.realpathSync;
     fs.realpathSync = (...args) => {
       const result = realpath(...args);
-      if (String(args[0]).endsWith("/alias/opening")) {
+      if (String(args[0]).endsWith("/alias")) {
         fs.unlinkSync(${JSON.stringify(alias)});
         fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(alias)}, "dir");
       }
@@ -328,6 +328,39 @@ test("the author CLI uses its resolved destination if the alias is repointed", (
   equal(readlinkSync(alias), outside, "the alias actually moved during path resolution");
   equal(readFileSync(join(outside, "opening", "artist"), "utf8"), "do not touch");
   equal(JSON.parse(readFileSync(join(target, "pack.json"), "utf8")).id, "basic-demo-opening");
+});
+ 
+// The real CLI is needed to inject the leaf replacement between its lstat and path resolution.
+test("the author CLI refuses a destination leaf swapped for a symlink", () => {
+  const { root, alias, target, author } = authorCliFixture();
+  const outside = join(root, "unrelated-pack");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "pack.json"), "unrelated pack");
+  const saved = join(root, "original-pack");
+  const preload = join(root, "swap-leaf.mjs");
+  const requested = join(alias, "opening");
+  writeFileSync(preload, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const lstat = fs.lstatSync;
+    let swapped = false;
+    fs.lstatSync = (...args) => {
+      const result = lstat(...args);
+      if (!swapped && args[0] === ${JSON.stringify(requested)}) {
+        swapped = true;
+        fs.renameSync(${JSON.stringify(target)}, ${JSON.stringify(saved)});
+        fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(target)}, "dir");
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+  `);
+  const run = spawnSync(process.execPath, ["--import", preload, author], { env: { ...process.env, TKR_CONTENT_PACK_DIR: requested }, encoding: "utf8" });
+  equal(run.status, 1, run.stderr);
+  ok(run.stderr.includes("symlink"), run.stderr);
+  equal(readlinkSync(target), outside, "the leaf actually changed to a symlink");
+  equal(readFileSync(join(outside, "pack.json"), "utf8"), "unrelated pack");
+  equal(readFileSync(join(saved, "pack.json"), "utf8"), "old manifest");
 });
  
 test("an unexpected empty directory is preserved", () => {
