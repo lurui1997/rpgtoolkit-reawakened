@@ -62,6 +62,25 @@ export async function runVscodeNativeClipProof(page: Page, expect: Expect, workb
   await openNativeQuickOpenFile(page, expect, NATIVE_CLIP_PROOF_PATH);
   await expect((await editor()).getByLabel("Delay (seconds)")).toHaveValue("0.08");
 
+  // Workbench Save must include a value still being typed in the visual editor.
+  await (await editor()).getByLabel("Delay (seconds)").fill("0.125");
+  await command("File: Save");
+  await expect.poll(() => readBacking(NATIVE_CLIP_PROOF_PATH)).toEqual(new TextEncoder().encode(new TextDecoder().decode(original).replace("delay: 0.08", "delay: 0.125")));
+
+  // Revert must discard an invalid field draft along with an applied document change.
+  await (await editor()).getByLabel("Delay (seconds)").fill("0.2");
+  await page.keyboard.press("Tab");
+  await (await editor()).getByLabel("Delay (seconds)").fill("-1");
+  await command("File: Revert File");
+  await expect((await editor()).getByLabel("Delay (seconds)")).toHaveValue("0.125");
+  await expect.poll(() => readBacking(NATIVE_CLIP_PROOF_PATH)).toEqual(new TextEncoder().encode(new TextDecoder().decode(original).replace("delay: 0.08", "delay: 0.125")));
+
+  // Restore the fixture before exercising text/visual round trips below.
+  await (await editor()).getByLabel("Delay (seconds)").fill("0.08");
+  await page.keyboard.press("Tab");
+  await command("File: Save");
+  await expect.poll(() => readBacking(NATIVE_CLIP_PROOF_PATH)).toEqual(original);
+
   // Open the same URI in VS Code's built-in text editor and alter the YAML through Monaco input.
   await reopenAs(/^Text Editor(?:,|$)/);
   const before = new TextDecoder().decode(original);
