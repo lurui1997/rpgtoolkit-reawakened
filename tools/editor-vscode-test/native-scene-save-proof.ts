@@ -48,10 +48,10 @@ export async function runNativeSceneSaveProof(page: Page, expect: Expect, workbe
     await command("Test: Report Scene Will Saves");
     const beforeWillSave = await page.getByText(/^Scene will-save count: \d+$/).innerText();
     const writeReached = title === "Test: Save Without Formatting" ? pauseWrite(`/${GEOMETRY_SCENE}`) : null;
-    await command(title);
     if (writeReached !== null) {
       const timeout = new AbortController();
       try {
+        await command(title);
         await Promise.race([writeReached, delay(10_000, undefined, { signal: timeout.signal }).then(() => { throw new Error("Scene save did not reach the backing write"); })]);
         await command("Test: Release Scene Nudge");
         await expect(page.getByText("Scene nudge applied", { exact: true })).toBeVisible();
@@ -59,6 +59,8 @@ export async function runNativeSceneSaveProof(page: Page, expect: Expect, workbe
         timeout.abort();
         resumeWrite();
       }
+    } else {
+      await command(title);
     }
     await expect(page.getByRole("dialog", { name: /Warning: The scene was saved/ })).toBeVisible();
     await command("Test: Report Scene Will Saves");

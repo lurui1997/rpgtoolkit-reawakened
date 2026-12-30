@@ -1,3 +1,8 @@
+// From the repo root (the trap removes the instrumented, test-only extension):
+// pnpm exec tsc -b packages/host-vscode && pnpm --dir extensions/editor build
+// tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+// node tools/editor-vscode-test/prepare-nudge-proof.mjs "$tmp/editor"
+// TKR_VSCODE_NUDGE_SAVE_PROOF=1 node tools/editor-vscode-test/run.mjs --extension "$tmp/editor" --workspace docs/spec/examples/game --game Main/example.gam
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
