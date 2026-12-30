@@ -1,7 +1,7 @@
 // Author-tool safety (#4584 path confinement, #4581 non-destructive regeneration).
 import { test } from "node:test";
 import { equal, ok, throws } from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -272,7 +272,7 @@ test("a replacement inserted in the previous pack during publication is never de
   equal(readFileSync(join(backup, "asset.original"), "utf8"), "old asset");
 });
  
-test("the author CLI uses the catalog lock through a symlinked parent", () => {
+function authorCliFixture() {
   const root = temp("tkr-pack-cli-");
   const tools = join(root, "tools", "content");
   mkdirSync(tools, { recursive: true });
@@ -288,13 +288,46 @@ test("the author CLI uses the catalog lock through a symlinked parent", () => {
   const target = join(root, "content", "basic-demo", "opening");
   writeFileSync(join(target, "pack.json"), "old manifest");
   const lock = join(root, "content", "catalog.json.generate.lock");
-  writeFileSync(lock, "other process");
   const author = realpathSync(join(tools, "basic-demo-opening", "author.mjs"));
+  return { root, alias, target, lock, author };
+}
+ 
+test("the author CLI uses the catalog lock through a symlinked parent", () => {
+  const { alias, target, lock, author } = authorCliFixture();
+  writeFileSync(lock, "other process");
   const run = spawnSync(process.execPath, [author], { env: { ...process.env, TKR_CONTENT_PACK_DIR: join(alias, "opening") }, encoding: "utf8" });
   equal(run.status, 1, run.stderr);
   ok(run.stderr.includes("already running"), run.stderr);
   equal(readFileSync(join(target, "pack.json"), "utf8"), "old manifest");
   equal(readFileSync(lock, "utf8"), "other process");
+});
+ 
+// The real CLI must build its pack to exercise the alias change between path resolution and publication.
+test("the author CLI uses its resolved destination if the alias is repointed", () => {
+  const { root, alias, target, author } = authorCliFixture();
+  const outside = join(root, "outside");
+  mkdirSync(join(outside, "opening"), { recursive: true });
+  writeFileSync(join(outside, "opening", "artist"), "do not touch");
+  const preload = join(root, "repoint.mjs");
+  writeFileSync(preload, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const realpath = fs.realpathSync;
+    fs.realpathSync = (...args) => {
+      const result = realpath(...args);
+      if (String(args[0]).endsWith("/alias/opening")) {
+        fs.unlinkSync(${JSON.stringify(alias)});
+        fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(alias)}, "dir");
+      }
+      return result;
+    };
+    syncBuiltinESMExports();
+  `);
+  const run = spawnSync(process.execPath, ["--import", preload, author], { env: { ...process.env, TKR_CONTENT_PACK_DIR: join(alias, "opening") }, encoding: "utf8" });
+  equal(run.status, 0, run.stderr);
+  equal(readlinkSync(alias), outside, "the alias actually moved during path resolution");
+  equal(readFileSync(join(outside, "opening", "artist"), "utf8"), "do not touch");
+  equal(JSON.parse(readFileSync(join(target, "pack.json"), "utf8")).id, "basic-demo-opening");
 });
  
 test("an unexpected empty directory is preserved", () => {

@@ -69,9 +69,9 @@ function safeFile(root, path) {
 function packDirectories() {
   const found = [];
   for (const group of readdirSync(contentRoot, { withFileTypes: true })) {
-    if (!group.isDirectory()) continue;
+    if (!group.isDirectory() || group.name.startsWith(".opening-stage-")) continue;
     for (const pack of readdirSync(join(contentRoot, group.name), { withFileTypes: true })) {
-      if (pack.isDirectory() && existsSync(join(contentRoot, group.name, pack.name, "pack.json"))) found.push(join(contentRoot, group.name, pack.name));
+      if (pack.isDirectory() && !pack.name.startsWith(".opening-stage-") && existsSync(join(contentRoot, group.name, pack.name, "pack.json"))) found.push(join(contentRoot, group.name, pack.name));
     }
   }
   return found.sort();

@@ -6,6 +6,8 @@
 // visible encounters, enemies, special moves, and battle backgrounds with the repository's own format writers, copies
 // verified music/SFX and archived character/creature/effect assets, and writes `content/basic-demo/opening/`.
 // `--check` rebuilds everything in memory and fails when the committed tree differs by a single byte.
+// Regeneration retains the previous pack in a printed sibling `.opening-stage-*/previous` path; failed staging may
+// retain `generated` there too. Inspect and remove these directories manually once their contents are no longer needed.
 
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -517,6 +519,9 @@ function main(argv) {
     console.log(`content:opening ok (${tree.size} files)`);
     return 0;
   }
+  if (lstatSync(PACK_DIRECTORY, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`refusing symlinked root ${PACK_DIRECTORY}`);
+  }
   let existing = PACK_DIRECTORY;
   while (!existsSync(existing)) existing = dirname(existing);
   const resolvedDirectory = resolve(realpathSync(existing), relative(existing, PACK_DIRECTORY));
@@ -524,8 +529,8 @@ function main(argv) {
   const lockPath = contentPath !== "" && contentPath !== ".." && !contentPath.startsWith(`..${sep}`) && !isAbsolute(contentPath)
     ? join(repoRoot, "content", "catalog.json.generate.lock")
     : null;
-  replacePack(PACK_DIRECTORY, tree, lockPath);
-  console.log(`content:opening wrote ${tree.size} files to ${relative(repoRoot, PACK_DIRECTORY)}`);
+  replacePack(resolvedDirectory, tree, lockPath);
+  console.log(`content:opening wrote ${tree.size} files to ${relative(repoRoot, resolvedDirectory)}`);
   return 0;
 }
 
