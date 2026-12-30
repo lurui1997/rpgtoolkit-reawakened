@@ -181,7 +181,7 @@ test("edit the title, save, restart, and keep work when the save is refused", as
   }
 });
 
-test("the shared workbench shows its panels, draws a board, and guards unsaved work when the project changes", async () => {
+test("the shared workbench shows its panels, draws a board, and guards unsaved work when the project changes", async ({}, testInfo) => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "tkr-editor-panels-")));
   const project = join(base, "demo");
   const other = join(base, "other");
@@ -194,9 +194,13 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
   try {
     const { app, page } = await launchEditor(project, join(base, "user-data"));
     running = app;
+    await app.context().tracing.start({ screenshots: true, snapshots: true });
     const problems: string[] = [];
     page.on("pageerror", (error) => problems.push(error.message));
-    page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
+    page.on("console", (message) => {
+      if (message.type() === "error") problems.push(message.text());
+      if (message.text().startsWith("DIAG5458")) console.log(message.text());
+    });
     const title = page.getByLabel("Game title");
     // An open that fails leaves its reason in the status line. Without it this failure says only that the field is missing (#5265).
     await expect(title).toHaveValue("demo").catch(async (error: Error) => {
@@ -245,8 +249,30 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
     await expect(page.getByRole("tab", { name: "Main/demo.gam" })).toHaveCount(0);
     await title.fill("copied");
     await page.getByLabel("Game title").press("Tab");
-    await command("Save All");
-    await expect(page.locator("#host-status")).toHaveText("Saved 1 file.");
+    // Preserve the status sequence and copied fixture on failure; a stale status alone does not prove the save failed.
+    await page.evaluate(() => {
+      const status = document.querySelector("#host-status");
+      if (status) new MutationObserver(() => {
+        const text = status.textContent ?? "";
+        const outcome = text === "Saved 1 file." ? "saved"
+          : text === "Nothing to save." ? "nothing-to-save"
+          : /^Save All: \d+ failed, \d+ saved\.$/.test(text) ? "save-all-failed"
+          : "other";
+        console.info("DIAG5458 status", outcome);
+      }).observe(status, { childList: true, characterData: true, subtree: true });
+    });
+    try {
+      await command("Save All");
+      await expect(page.locator("#host-status")).toHaveText("Saved 1 file.");
+    } catch (error) {
+      try {
+        const saved = readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"));
+        console.log("DIAG5458 disk title copied", saved.ok && saved.value.gameTitle === "copied");
+      } catch {
+        console.log("DIAG5458 copied file unavailable");
+      }
+      throw error;
+    }
     expect(readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"))).toMatchObject({ ok: true, value: { gameTitle: "copied" } });
 
     // The page may use the clipboard, as the board's copy and paste do.
@@ -267,6 +293,10 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
     await expect(title).toHaveValue("other");
     // Count the document tabs only: the game settings sections are tabs too.
     await expect(page.getByRole("tab", { name: /\.gam$/ })).toHaveCount(1);
+    await app.context().tracing.stop();
+  } catch (error) {
+    await running?.context().tracing.stop({ path: testInfo.outputPath("trace.zip") }).catch(() => undefined);
+    throw error;
   } finally {
     await finishEditor(running, base);
   }
