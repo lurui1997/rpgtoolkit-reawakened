@@ -46,6 +46,8 @@ export type NamedWait = {
   /** Stable command name, useful to a resolver and to replay diagnostics. */
   id: string;
   payload: PlainData[];
+  /** First input sequence eligible to answer a modal. */
+  parkSeq?: number;
   /** References receive the resolver's returned value, in declaration order. */
   resumeRefs: string[];
 };
