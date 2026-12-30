@@ -43,8 +43,6 @@ export interface PendingEditWork {
   refusal?(reason: SettleReason | undefined): string | null;
   /** Whether the view holds text the document does not (typed but not yet applied), so closing or reverting must ask first. */
   holdsDraft?(): boolean;
-  /** Capture the work a confirmed revert may discard, without discarding edits made after capture. */
-  captureRevert?(): () => void;
   /**
    * Stop (`true`) or allow (`false`) the author starting new text in this view. A host that saves asynchronously locks the
    * view before it asks for the settlement and unlocks it once the save is over, so text cannot appear between what the
@@ -63,8 +61,8 @@ export interface PendingEdits {
   settle(reason?: SettleReason): Promise<SettleOutcome>;
   /** Whether any registered view holds text the document does not. */
   holdsDraft(): boolean;
-  /** Capture supported views before an asynchronous revert; other views receive their usual revert settlement. */
-  captureRevert(): () => Promise<SettleOutcome>;
+  /** Hold text-entry locks until the returned release function is called. */
+  acquireLock(): () => void;
   /** Lock or unlock every registered view's text entry (see `PendingEditWork.lock`). */
   lock(locked: boolean): void;
 }
@@ -80,31 +78,38 @@ function refusalOf(works: readonly PendingEditWork[], reason: SettleReason | und
 export function createPendingEdits(): PendingEdits {
   const works = new Set<PendingEditWork>();
   let locked = false;
+  let holds = 0;
+  let applied = false;
+  const updateLock = (): void => {
+    const next = locked || holds > 0;
+    if (next === applied) return;
+    applied = next;
+    for (const work of works) work.lock?.(next);
+  };
   const busy = (): boolean => [...works].some((work) => work.busy());
   const holdsDraft = (): boolean => [...works].some((work) => work.holdsDraft?.() === true);
   return {
     register(work) {
       works.add(work);
-      if (locked) work.lock?.(true);
+      if (applied) work.lock?.(true);
       return () => void works.delete(work);
     },
     busy,
     holdsDraft,
-    captureRevert() {
-      const captured = [...works].map((work) => ({ work, discard: work.captureRevert?.() }));
-      return async () => {
-        await Promise.all(captured.map(async ({ work, discard }) => {
-          if (!works.has(work)) return;
-          if (discard === undefined) await work.idle("revert");
-          else discard();
-        }));
-        return this.settle("query");
+    acquireLock() {
+      holds += 1;
+      updateLock();
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        holds -= 1;
+        updateLock();
       };
     },
     lock(next) {
-      if (next === locked) return;
       locked = next;
-      for (const work of works) work.lock?.(locked);
+      updateLock();
     },
     async settle(reason) {
       // Every registered view hears the reason, busy or not: an explicit save applies the field being typed in, which no

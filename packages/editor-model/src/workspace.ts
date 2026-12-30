@@ -1221,11 +1221,16 @@ export function createDocumentWorkspace(options: WorkspaceOptions): DocumentWork
         if (!discarded.ok) return discarded;
         return discarded;
       }
-      const discardRevertedDrafts = pendingEditsOf(document).captureRevert();
-      const reverted = await document.revert(head);
-      if (!reverted.ok) return { ok: false, reason: "failed", failure: reverted.failure };
-      await discardRevertedDrafts();
-      return reverted;
+      const edits = pendingEditsOf(document);
+      const unlock = edits.acquireLock();
+      try {
+        const reverted = await document.revert(head);
+        if (!reverted.ok) return { ok: false, reason: "failed", failure: reverted.failure };
+        await edits.settle("revert");
+        return reverted;
+      } finally {
+        unlock();
+      }
     },
     saveCopy,
     async saveAs(document) {

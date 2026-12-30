@@ -144,7 +144,6 @@ export function useFieldDrafts<Values extends object>(rules: FieldDraftRules<Val
   /** The text now coming in is what the box held on arrival. */
   const broughtBack = useRef(false);
   const afterDiscard = useRef<(() => void) | null>(null);
-  const draftVersions = useRef(new Map<keyof Values, number>());
 
   const sendWaiting = useRef((): void => { if (typingIn.current === null) commitNow.current(); });
   const commitNow = useRef<() => void>(() => undefined);
@@ -243,14 +242,6 @@ export function useFieldDrafts<Values extends object>(rules: FieldDraftRules<Val
   useLayoutEffect(() => pendingEdits.register({
     busy: () => submitted.current.busy(),
     holdsDraft: holds,
-    captureRevert: () => {
-      const versions = new Map(Object.keys(latest.current).map((field) => [field as keyof Values, draftVersions.current.get(field as keyof Values)]));
-      return () => {
-        publish(keep((field) => !versions.has(field) || versions.get(field) !== draftVersions.current.get(field)));
-        if (refused.current !== null && !refused.current.fields.some((field) => field in latest.current)) accept();
-        rulesNow.current.reverted?.();
-      };
-    },
     // Asked once `idle` has sent everything the document can take, so what is left is what it cannot.
     refusal: (reason) => {
       if ((reason !== "explicit" && reason !== "guard" && reason !== "package-preflight") || !holds()) return null;
@@ -296,7 +287,6 @@ export function useFieldDrafts<Values extends object>(rules: FieldDraftRules<Val
     drafts,
     refusal,
     stage: (field, value) => {
-      draftVersions.current.set(field, (draftVersions.current.get(field) ?? 0) + 1);
       if (typingIn.current !== null) typingField.current = field;
       arrivedWith.current ??= { draft: latest.current[field] };
       const back = broughtBack.current;

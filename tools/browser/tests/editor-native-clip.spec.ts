@@ -58,17 +58,16 @@ test("native clip editing preserves comments and changes only the selected prope
   await page.getByRole("menuitem", { name: /Revert to Saved/i }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Revert to Saved", exact: true }).click();
   await page.waitForFunction(() => (window as ProofWindow).__revertReadStarted === true);
-  await editor.getByLabel("Delay (seconds)").fill("-1");
+  await expect(editor.getByLabel("Delay (seconds)")).toBeDisabled();
   await page.evaluate(() => (window as ProofWindow).__releaseRevertRead!());
   await expect(editor.getByLabel("Canvas width (pixels)")).toHaveValue("64");
-  await expect(editor.getByLabel("Delay (seconds)")).toHaveValue("-1");
+  await expect(editor.getByLabel("Delay (seconds)")).toBeEnabled();
+  await expect(editor.getByLabel("Delay (seconds)")).toHaveValue("0.08");
   await expect.poll(() => evaluateStoredRead(page, async () => {
     const root = (window as ProofWindow).__clipFolder!;
     const file = await (await (await root.getDirectoryHandle("Misc")).getFileHandle("sword-swing.tkranm")).getFile();
     return [...new Uint8Array(await file.arrayBuffer())];
   })).toEqual([...new TextEncoder().encode(original)]);
-  await expect(editor.getByRole("alert")).toBeVisible();
-  await editor.getByRole("button", { name: "Discard unapplied text" }).click();
 
   await editor.getByLabel("Delay (seconds)").fill("-1");
   await page.keyboard.press("Tab");
