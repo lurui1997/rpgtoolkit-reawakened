@@ -11,7 +11,7 @@ import { assertContentCurrent } from "../gate.mjs";
 import { validateSelections } from "../generate.mjs";
 
 const repo = resolve(".");
-const builds = ["tools/browser/build.mjs", "tools/desktop/build.mjs", "tools/desktop/build-editor.mjs"];
+const builds = ["tools/browser/build.mjs", "tools/desktop/build.mjs", "tools/desktop/build-editor.mjs", "tools/desktop/package-editor.mjs"];
 
 function run(script, args) {
   return spawnSync(process.execPath, [resolve(repo, script), ...args], { cwd: repo, encoding: "utf8" });
