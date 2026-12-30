@@ -93,11 +93,9 @@ export function createDocumentActions(host: DocumentActionsHost): DocumentAction
     return info(`${copied}${sourceNotice}`);
   });
   const saveAll = (): void => {
-    console.info("DIAG5458 saveAll dispatched");
     const shown = host.current();
     if (shown === null) return;
     void shown.project.workspace.saveAll().then((results) => {
-      console.info("DIAG5458 saveAll completed", results.length);
       const showing = still(shown);
       if (results.length === 0) {
         if (!showing) return;

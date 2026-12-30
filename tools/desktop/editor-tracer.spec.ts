@@ -181,7 +181,7 @@ test("edit the title, save, restart, and keep work when the save is refused", as
   }
 });
 
-test("the shared workbench shows its panels, draws a board, and guards unsaved work when the project changes", async () => {
+test("the shared workbench shows its panels, draws a board, and guards unsaved work when the project changes", async ({}, testInfo) => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "tkr-editor-panels-")));
   const project = join(base, "demo");
   const other = join(base, "other");
@@ -194,6 +194,7 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
   try {
     const { app, page } = await launchEditor(project, join(base, "user-data"));
     running = app;
+    await app.context().tracing.start({ screenshots: true, snapshots: true });
     const problems: string[] = [];
     page.on("pageerror", (error) => problems.push(error.message));
     page.on("console", (message) => {
@@ -252,12 +253,18 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
       const status = document.querySelector("#host-status");
       if (status) new MutationObserver(() => console.info("DIAG5458 status", status.textContent === "Saved 1 file." ? "saved" : "other")).observe(status, { childList: true, characterData: true, subtree: true });
     });
-    await command("Save All");
-    await expect(page.locator("#host-status")).toHaveText("Saved 1 file.").catch((error: Error) => {
-      const saved = readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"));
-      console.log("DIAG5458 disk title copied", saved.ok && saved.value.gameTitle === "copied");
+    try {
+      await command("Save All");
+      await expect(page.locator("#host-status")).toHaveText("DIAGNOSTIC FORCED FAILURE");
+    } catch (error) {
+      try {
+        const saved = readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"));
+        console.log("DIAG5458 disk title copied", saved.ok && saved.value.gameTitle === "copied");
+      } catch {
+        console.log("DIAG5458 copied file unavailable");
+      }
       throw error;
-    });
+    }
     expect(readMainFile(new BinaryReader(new Uint8Array(readFileSync(join(project, "Main", "copy.gam"))), "copy.gam"))).toMatchObject({ ok: true, value: { gameTitle: "copied" } });
 
     // The page may use the clipboard, as the board's copy and paste do.
@@ -278,6 +285,10 @@ test("the shared workbench shows its panels, draws a board, and guards unsaved w
     await expect(title).toHaveValue("other");
     // Count the document tabs only: the game settings sections are tabs too.
     await expect(page.getByRole("tab", { name: /\.gam$/ })).toHaveCount(1);
+    await app.context().tracing.stop();
+  } catch (error) {
+    await running?.context().tracing.stop({ path: testInfo.outputPath("trace.zip") }).catch(() => undefined);
+    throw error;
   } finally {
     await finishEditor(running, base);
   }
