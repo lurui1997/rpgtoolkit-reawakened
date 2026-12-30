@@ -22,7 +22,7 @@ const emptyTileset = Uint8Array.of(20, 0, 0, 0, 6, 0);
 
 // Drive the actual VS Code receivers. Only VS Code APIs are substituted; checkpoints and drafts use real project files.
 const fakeVscode = `
-export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], warnings: [], willSaveListeners: new Set(), saveListeners: new Set(), choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null };
+export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], warnings: [], willSaveListeners: new Set(), saveListeners: new Set(), choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null, read: null };
 const disposable = { dispose() {} };
 const event = () => {
   state.listeners += 1;
@@ -60,7 +60,7 @@ export const workspace = {
   createFileSystemWatcher: () => ({ ...disposable, onDidCreate: event, onDidChange: event, onDidDelete: event }),
   fs: {
     async readDirectory(uri) { return unwrap(await state.fs.list(relative(uri))).map((entry) => [entry.name, kind[entry.kind]]); },
-    async readFile(uri) { return unwrap(await state.fs.readProject("memory-project", relative(uri))); },
+    async readFile(uri) { return state.read ? state.read(uri) : unwrap(await state.fs.readProject("memory-project", relative(uri))); },
     async stat(uri) {
       const info = unwrap(await state.fs.statProject("memory-project", relative(uri)));
       return { type: kind[info.kind], size: info.size, mtime: info.modifiedMs };
@@ -131,7 +131,7 @@ const [{ createNativeTerrainTextEditorProvider }, { openVscodeTilesetCurationPan
   import(fakeUrl) as Promise<{
     readonly Uri: new (path: string) => vscode.Uri;
     readonly createPanel: () => TestPanel;
-    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; warnings: string[]; willSaveListeners: Set<(event: { document: vscode.TextDocument }) => void>; saveListeners: Set<(document: vscode.TextDocument) => Promise<void> | void>; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
+    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; warnings: string[]; willSaveListeners: Set<(event: { document: vscode.TextDocument }) => void>; saveListeners: Set<(document: vscode.TextDocument) => Promise<void> | void>; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null; read: ((uri: vscode.Uri) => Promise<Uint8Array>) | null };
   }>,
 ]).finally(() => hooks.deregister());
 
@@ -602,6 +602,73 @@ for (const scenario of ["included", "included without save participants", "unver
     }
   } finally {
     release.resolve();
+    fake.state.apply = null;
+    panel.dispose();
+    for (const subscription of context.subscriptions) subscription.dispose();
+    workspace.dispose();
+  }
+});
+
+for (const finishBeforeRead of [false, true]) test(`native save ignores a new nudge ${finishBeforeRead ? "completed" : "pending"} during verification`, async () => {
+  const { host, workspace, context, gamePort } = fixture();
+  const provider = createNativeTerrainTextEditorProvider(
+    context, () => "", () => workspace.history,
+    () => { throw new Error("This test does not run the game"); },
+    () => createBrowserSession(), gamePort,
+  );
+  const panel = fake.createPanel();
+  let text = `${sceneText}\nplacedPacks:\n  - {instanceId: lamp, pack: Packs/a.tkrpack, asset: lamp, floor: ground, x: 0, y: 0}\n`;
+  let version = 1;
+  let dirty = true;
+  const document = {
+    uri: new fake.Uri("/project/Boards/A.tkrscn"), get version() { return version; }, get isDirty() { return dirty; }, isClosed: false,
+    getText: () => text, positionAt: (offset: number) => offset,
+  } as unknown as vscode.TextDocument;
+  const readStarted = Promise.withResolvers<void>();
+  const releaseRead = Promise.withResolvers<void>();
+  const nudgeStarted = Promise.withResolvers<void>();
+  const releaseNudge = Promise.withResolvers<void>();
+  let edits = 0;
+  fake.state.warnings.length = 0;
+  fake.state.apply = async ({ change }) => {
+    if (++edits === 2) {
+      nudgeStarted.resolve();
+      await releaseNudge.promise;
+    }
+    text = text.slice(0, change.range.start) + change.text + text.slice(change.range.end);
+    version += 1;
+    dirty = true;
+    return true;
+  };
+  try {
+    await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
+    await panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
+    const savedBytes = new TextEncoder().encode(text);
+    ok((await host.fs.writeProject(projectId, "Boards/A.tkrscn", savedBytes)).ok);
+    dirty = false;
+    fake.state.read = async () => {
+      fake.state.read = null;
+      readStarted.resolve();
+      await releaseRead.promise;
+      return savedBytes;
+    };
+    const save = Promise.all([...fake.state.saveListeners].map((listener) => listener(document)));
+    await readStarted.promise;
+    const nudge = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
+    await nudgeStarted.promise;
+    if (finishBeforeRead) { releaseNudge.resolve(); await nudge; }
+    releaseRead.resolve();
+    await save;
+    equal(fake.state.warnings.length, 0);
+    releaseNudge.resolve();
+    await nudge;
+    const current = readScene(text);
+    ok(current.ok);
+    equal(current.scene.placedPacks?.[0]?.x, 2);
+  } finally {
+    releaseRead.resolve();
+    releaseNudge.resolve();
+    fake.state.read = null;
     fake.state.apply = null;
     panel.dispose();
     for (const subscription of context.subscriptions) subscription.dispose();

@@ -119,9 +119,10 @@ export function createNativeTerrainTextEditorProvider(
     const key = document.uri.toString();
     let uncertain = (pendingSceneEdits.get(key) ?? 0) > 0;
     if (!uncertain && sceneEditGenerations.has(key)) {
+      const savedBuffer = document.getText();
       try {
         const saved = await vscode.workspace.fs.readFile(document.uri);
-        uncertain = (pendingSceneEdits.get(key) ?? 0) > 0 || new TextDecoder().decode(saved) !== document.getText();
+        uncertain = new TextDecoder().decode(saved) !== savedBuffer;
       } catch {
         uncertain = true;
       }
