@@ -27,6 +27,8 @@ The script checker reports `special` as an unknown command in two BASIC DEMO bat
 
 ## Investigation
 
+Resolved by [PR #5469](https://github.com/tk-reawakened/rpgtoolkit-reawakened/pull/5469): standalone checks can explicitly supply the startup program. The investigation below records the original context gap.
+
 The calls are valid when `stock_battle` is loaded: its startup assigns `special` a global callable, and FUN-8 allows other programs to call that global. The positional `script check` invocation receives neither a selected main file nor a package catalogue, so the two source files alone do not establish that the package is loaded. Assuming `special` exists globally would also hide a real missing-command error for projects without the package.
 
 The project index can include resolved package startup programs, but the CLI's project reader currently passes an empty package catalogue, and the linter checks callable names within each program rather than across package startup programs. A complete fix needs an evidence-backed way to provide the effective package catalogue and use its startup bindings, and a defined behavior for the original positional invocation, which does not select a project.
