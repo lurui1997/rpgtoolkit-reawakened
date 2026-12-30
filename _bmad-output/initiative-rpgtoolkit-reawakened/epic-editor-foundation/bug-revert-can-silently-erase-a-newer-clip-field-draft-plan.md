@@ -1,6 +1,6 @@
 ---
 ticket: 46
-status: in-review
+status: done
 ---
 
 # Preserve drafts entered during Revert
