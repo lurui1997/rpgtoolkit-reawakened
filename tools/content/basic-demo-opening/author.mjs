@@ -7,7 +7,7 @@
 // verified music/SFX and archived character/creature/effect assets, and writes `content/basic-demo/opening/`.
 // `--check` rebuilds everything in memory and fails when the committed tree differs by a single byte.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBattleAndCastData } from "./battle-data.mjs";
@@ -389,12 +389,78 @@ export function buildOpening() {
   return { files: map, manifest };
 }
 
-function listTree(directory) {
+function listTree(directory, knownDirectories = null) {
   if (!existsSync(directory)) return [];
-  return readdirSync(directory, { recursive: true, encoding: "utf8" })
-    .map((entry) => entry.split("\\").join("/"))
-    .filter((entry) => statSync(join(directory, entry)).isFile())
-    .sort();
+  const files = [];
+  function visit(path) {
+    for (const entry of readdirSync(join(directory, path), { withFileTypes: true })) {
+      const name = path ? `${path}/${entry.name}` : entry.name;
+      if (entry.isSymbolicLink()) throw new Error(`refusing symlinked path component ${name}`);
+      if (entry.isDirectory()) {
+        if (knownDirectories && !knownDirectories.has(name)) files.push(`${name}/`);
+        else visit(name);
+      } else files.push(name);
+    }
+  }
+  if (lstatSync(directory).isSymbolicLink()) throw new Error(`refusing symlinked root ${directory}`);
+  visit("");
+  return files.sort();
+}
+
+/** Stage a complete pack before replacing the old one, restoring it if the swap fails. */
+export function replacePack(directory, tree) {
+  const knownDirectories = new Set();
+  for (const path of tree.keys()) {
+    let parent = dirname(path);
+    while (parent !== ".") {
+      knownDirectories.add(parent.split("\\").join("/"));
+      parent = dirname(parent);
+    }
+  }
+  for (const [path] of tree) assertDestinationShape(directory, path);
+  const unexpected = listTree(directory, knownDirectories).filter((path) => !tree.has(path));
+  if (unexpected.length > 0) {
+    throw new Error(`content:opening is not regenerated because ${directory} holds files the generator does not own:\n${unexpected.join("\n")}\nMove or remove them, then run again. Nothing was changed.`);
+  }
+
+  const parent = dirname(directory);
+  mkdirSync(parent, { recursive: true });
+  const staging = mkdtempSync(join(parent, ".opening-stage-"));
+  const backup = join(staging, "previous");
+  const generated = join(staging, "generated");
+  try {
+    for (const [path, bytes] of tree) {
+      const file = assertNoSymlinkComponents(generated, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, bytes);
+    }
+    const hadPack = existsSync(directory);
+    if (hadPack) renameSync(directory, backup);
+    try {
+      renameSync(generated, directory);
+    } catch (error) {
+      if (hadPack) renameSync(backup, directory);
+      throw error;
+    }
+    if (hadPack) {
+      try {
+        for (const path of tree.keys()) {
+          const file = join(backup, path);
+          if (existsSync(file)) unlinkSync(file);
+        }
+        for (const path of [...knownDirectories].sort((a, b) => b.length - a.length)) {
+          const dir = join(backup, path);
+          if (existsSync(dir)) rmdirSync(dir);
+        }
+        rmdirSync(backup);
+      } catch (error) {
+        console.error(`Previous pack retained at ${backup}: ${error.message}`);
+        return;
+      }
+    }
+  } finally {
+    if (!existsSync(backup)) rmSync(staging, { recursive: true, force: true });
+  }
 }
 
 /** The pack as it should appear on disk: relative path to bytes. */
@@ -408,13 +474,6 @@ export function packTree() {
 function main(argv) {
   const check = argv.includes("--check");
   const tree = packTree();
-  if (!check) {
-    const unexpected = listTree(PACK_DIRECTORY).filter((path) => !tree.has(path));
-    if (unexpected.length > 0) {
-      console.error(`content:opening is not regenerated because ${PACK_DIRECTORY} holds files the generator does not own:\n${unexpected.join("\n")}\nMove or remove them, then run again. Nothing was changed.`);
-      return 1;
-    }
-  }
   if (check) {
     const present = listTree(PACK_DIRECTORY);
     const problems = [];
@@ -431,16 +490,7 @@ function main(argv) {
     console.log(`content:opening ok (${tree.size} files)`);
     return 0;
   }
-  for (const [path] of tree) assertDestinationShape(PACK_DIRECTORY, path);
-  const ordered = [...tree].filter(([path]) => path !== "pack.json");
-  ordered.push(["pack.json", tree.get("pack.json")]);
-  for (const [path, bytes] of ordered) {
-    const file = assertNoSymlinkComponents(PACK_DIRECTORY, path);
-    mkdirSync(dirname(file), { recursive: true });
-    const temporary = `${file}.tmp.${process.pid}`;
-    writeFileSync(temporary, bytes);
-    renameSync(temporary, file);
-  }
+  replacePack(PACK_DIRECTORY, tree);
   console.log(`content:opening wrote ${tree.size} files to ${relative(repoRoot, PACK_DIRECTORY)}`);
   return 0;
 }

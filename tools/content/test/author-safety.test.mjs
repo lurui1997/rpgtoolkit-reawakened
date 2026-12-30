@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { contained, readContained, readHomeMusic } from "../basic-demo-opening/author.mjs";
+import { contained, readContained, readHomeMusic, replacePack } from "../basic-demo-opening/author.mjs";
 
 const AUTHOR = resolve("tools/content/basic-demo-opening/author.mjs");
 const temp = (prefix) => mkdtempSync(join(tmpdir(), prefix));
@@ -57,6 +57,58 @@ test("regeneration refuses unexpected files and changes nothing", () => {
   ok(run.stderr.includes("does not own"), "the refusal names the unexpected files");
   equal(readFileSync(handoff, "utf8"), "keep me", "the untracked handoff survives");
   equal(existsSync(join(target, "pack.json")), false, "nothing was written");
+});
+
+test("regeneration replaces a previous pack with the complete staged output", () => {
+  const target = temp("tkr-pack-replace-");
+  mkdirSync(join(target, "files"));
+  writeFileSync(join(target, "pack.json"), "old manifest");
+  writeFileSync(join(target, "files", "asset"), "old asset");
+  replacePack(target, new Map([["pack.json", "new manifest"], ["files/asset", "new asset"]]));
+  equal(readFileSync(join(target, "pack.json"), "utf8"), "new manifest");
+  equal(readFileSync(join(target, "files", "asset"), "utf8"), "new asset");
+});
+ 
+test("a failed staging write leaves the entire previous pack intact", () => {
+  const target = temp("tkr-pack-stage-");
+  mkdirSync(join(target, "files"));
+  writeFileSync(join(target, "pack.json"), "old manifest");
+  writeFileSync(join(target, "files", "asset"), "old asset");
+  const tree = new Map([["pack.json", "new manifest"], ["files/asset", null]]);
+  throws(() => replacePack(target, tree));
+  equal(readFileSync(join(target, "pack.json"), "utf8"), "old manifest");
+  equal(readFileSync(join(target, "files", "asset"), "utf8"), "old asset");
+});
+
+test("a failed swap restores the entire previous pack", () => {
+  const target = temp("tkr-pack-swap-");
+  mkdirSync(join(target, "files"));
+  writeFileSync(join(target, "pack.json"), "old manifest");
+  writeFileSync(join(target, "files", "asset"), "old asset");
+  const script = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (from.endsWith("/generated")) throw new Error("simulated swap failure");
+      return rename(from, to);
+    };
+    syncBuiltinESMExports();
+    const { replacePack } = await import(${JSON.stringify(new URL("../basic-demo-opening/author.mjs", import.meta.url).href)});
+    replacePack(${JSON.stringify(target)}, new Map([["pack.json", "new manifest"], ["files/asset", "new asset"]]));
+  `;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  equal(run.status, 1);
+  ok(run.stderr.includes("simulated swap failure"), run.stderr);
+  equal(readFileSync(join(target, "pack.json"), "utf8"), "old manifest");
+  equal(readFileSync(join(target, "files", "asset"), "utf8"), "old asset");
+});
+
+test("an unexpected empty directory is preserved", () => {
+  const target = temp("tkr-pack-directory-");
+  mkdirSync(join(target, "artist"));
+  throws(() => replacePack(target, new Map([["pack.json", "new manifest"]])), /does not own/);
+  ok(existsSync(join(target, "artist")));
 });
 
 test("regeneration writes the whole pack and leaves no temporary files", () => {
