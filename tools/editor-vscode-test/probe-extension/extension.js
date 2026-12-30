@@ -5,6 +5,10 @@ let releaseAutosaveOff;
 let lastRunHandle;
 let runHandlePanel;
 let lastStopHash = null;
+let sceneNudgeGate;
+let releaseSceneNudge;
+let sceneNudgeReleased = false;
+let sceneWillSaves = 0;
 
 function activate(context) {
   console.info("[vscode-web-proof-probe] activated");
@@ -13,6 +17,37 @@ function activate(context) {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   context.subscriptions.push(status);
   const report = (text) => { status.text = text; status.show(); };
+  context.subscriptions.push(vscode.commands.registerCommand("tkr.editorWebProof.armSceneNudge", () => {
+    const gate = Promise.withResolvers();
+    sceneNudgeGate = gate.promise;
+    releaseSceneNudge = gate.resolve;
+    report("Scene nudge armed");
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("tkr.editorWebProof.waitSceneNudge", async () => {
+    if (sceneNudgeGate === undefined) return;
+    report("Scene nudge paused");
+    await sceneNudgeGate;
+    sceneNudgeGate = undefined;
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("tkr.editorWebProof.releaseSceneNudge", () => {
+    sceneNudgeReleased = true;
+    releaseSceneNudge?.();
+    releaseSceneNudge = undefined;
+    report("Scene nudge released");
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("tkr.editorWebProof.saveWithoutFormatting", () =>
+    vscode.commands.executeCommand("workbench.action.files.saveWithoutFormatting")));
+  context.subscriptions.push(vscode.workspace.onWillSaveTextDocument(({ document }) => {
+    if (document.uri.path.endsWith("/garden-geometry.tkrscn")) sceneWillSaves += 1;
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("tkr.editorWebProof.reportSceneWillSaves", () =>
+    report(`Scene will-save count: ${sceneWillSaves}`)));
+  context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(({ document }) => {
+    if (sceneNudgeReleased && document.uri.path.endsWith("/garden-geometry.tkrscn")) {
+      sceneNudgeReleased = false;
+      report("Scene nudge applied");
+    }
+  }));
   const startupThemeName = vscode.workspace.getConfiguration("workbench").get("colorTheme");
   const startupThemeKind = ["unknown", "light", "dark", "high-contrast-dark", "high-contrast-light"][vscode.window.activeColorTheme.kind] ?? "unknown";
   let designInfoStatus;
