@@ -256,6 +256,16 @@ test("startup autoLocal follows statement order and respects disabling", () => {
   deepEqual(result.diagnostics.filter((item, index) => item.rule === "lint/unknown-command" && result.programs[index] === "game.prg").map((item) => item.message.match(/`([^`]+)`/)?.[1]), ["localOnly"]);
 });
 
+test("a global declaration before autoLocal keeps subsequent assignment global", () => {
+  const document = buildIndex([
+    { name: "game.prg", ref: { kind: "inline", text: "special()\nlocalOnly()\nkept()\n", ir: "1" } },
+    { name: "first.prg", ref: { kind: "inline", text: "kept = () => 1\n", ir: "1" } },
+    { name: "second.prg", ref: { kind: "inline", text: "global(special)\nglobal(kept)\nautoLocal(1)\nspecial = () => 1\nlocalOnly = () => 1\n", ir: "1" } },
+  ], { startups: [{ program: "first.prg", package: "one" }, { program: "second.prg", package: "two" }] });
+  const result = lint(document, { plugins });
+  deepEqual(result.diagnostics.filter((item, index) => item.rule === "lint/unknown-command" && result.programs[index] === "game.prg").map((item) => item.message.match(/`([^`]+)`/)?.[1]), ["localOnly"]);
+});
+
 test("later startup global writes replace earlier callable bindings", () => {
   const document = buildIndex([
     { name: "game.prg", ref: { kind: "inline", text: "special()\nkept()\n", ir: "1" } },

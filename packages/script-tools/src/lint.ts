@@ -742,8 +742,9 @@ export function lint(document: IndexDocument, options: LintOptions): LintResult 
         autoLocal = argument?.kind === "literal" ? truthy(argument.value) : null;
         continue;
       }
-      if (expr.kind === "decl" && expr.scope === "local") {
-        locals.add(foldAscii(expr.name));
+      if (expr.kind === "decl") {
+        if (expr.scope === "local") locals.add(foldAscii(expr.name));
+        else startupGlobals.add(foldAscii(expr.name));
         continue;
       }
       if (expr.kind !== "assign" || (expr.target.kind !== "variable" && expr.target.kind !== "decl")) continue;
