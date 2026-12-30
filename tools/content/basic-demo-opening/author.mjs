@@ -7,12 +7,13 @@
 // verified music/SFX and archived character/creature/effect assets, and writes `content/basic-demo/opening/`.
 // `--check` rebuilds everything in memory and fails when the committed tree differs by a single byte.
 
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBattleAndCastData } from "./battle-data.mjs";
 import { createLibraryReader } from "./compose.mjs";
 import { assertDestinationShape, assertNoSymlinkComponents, contained, readContained, sha256 } from "./fs-safe.mjs";
+import { acquireContentLock } from "../lock.mjs";
 import {
   BOSS_DARREN,
   BOSS_DARREN_RUN,
@@ -408,7 +409,16 @@ function listTree(directory, knownDirectories = null) {
 }
 
 /** Stage a complete pack before replacing the old one, restoring it if the swap fails. */
-export function replacePack(directory, tree) {
+export function replacePack(directory, tree, lockPath = null) {
+  const releaseLock = lockPath === null ? () => {} : acquireContentLock(lockPath);
+  try {
+    replacePackLocked(directory, tree);
+  } finally {
+    releaseLock();
+  }
+}
+
+function replacePackLocked(directory, tree) {
   const knownDirectories = new Set();
   for (const path of tree.keys()) {
     let parent = dirname(path);
@@ -423,6 +433,36 @@ export function replacePack(directory, tree) {
     throw new Error(`content:opening is not regenerated because ${directory} holds files the generator does not own:\n${unexpected.join("\n")}\nMove or remove them, then run again. Nothing was changed.`);
   }
 
+  function snapshot(root) {
+    if (!existsSync(root)) return null;
+    const paths = listTree(root, knownDirectories);
+    const entries = [""];
+    for (const path of knownDirectories) if (existsSync(join(root, path))) entries.push(path);
+    for (const path of paths) entries.push(path);
+    return entries.sort().map((path) => {
+      const file = path ? assertNoSymlinkComponents(root, path) : root;
+      const stat = lstatSync(file, { bigint: true });
+      if (stat.isSymbolicLink()) throw new Error(`refusing symlinked path component ${path}`);
+      return [path, String(stat.dev), String(stat.ino), stat.isFile() ? sha256(readContained(root, path)) : null];
+    });
+  }
+  const before = snapshot(directory);
+
+  function removeKnown(root) {
+    if (!existsSync(root)) return;
+    const unexpected = listTree(root, knownDirectories).filter((path) => !tree.has(path));
+    if (unexpected.length) throw new Error(`refusing unexpected staged paths: ${unexpected.join(", ")}`);
+    for (const path of tree.keys()) {
+      const file = assertNoSymlinkComponents(root, path);
+      if (existsSync(file)) unlinkSync(file);
+    }
+    for (const path of [...knownDirectories].sort((a, b) => b.length - a.length)) {
+      const dir = assertNoSymlinkComponents(root, path);
+      if (existsSync(dir)) rmdirSync(dir);
+    }
+    rmdirSync(root);
+  }
+
   const parent = dirname(directory);
   mkdirSync(parent, { recursive: true });
   const staging = mkdtempSync(join(parent, ".opening-stage-"));
@@ -434,32 +474,39 @@ export function replacePack(directory, tree) {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, bytes);
     }
-    const hadPack = existsSync(directory);
+    const hadPack = before !== null;
     if (hadPack) renameSync(directory, backup);
     try {
+      if (JSON.stringify(snapshot(backup)) !== JSON.stringify(before)) {
+        throw new Error("previous pack changed during staging; refusing replacement");
+      }
       renameSync(generated, directory);
     } catch (error) {
-      if (hadPack) renameSync(backup, directory);
+      if (hadPack) {
+        try {
+          renameSync(backup, directory);
+        } catch (rollbackError) {
+          throw new AggregateError([error, rollbackError], `Pack replacement failed: ${error.message}; rollback failed: ${rollbackError.message}. Previous pack retained at ${backup}; restore it manually.`);
+        }
+      }
       throw error;
     }
     if (hadPack) {
       try {
-        for (const path of tree.keys()) {
-          const file = join(backup, path);
-          if (existsSync(file)) unlinkSync(file);
-        }
-        for (const path of [...knownDirectories].sort((a, b) => b.length - a.length)) {
-          const dir = join(backup, path);
-          if (existsSync(dir)) rmdirSync(dir);
-        }
-        rmdirSync(backup);
+        if (JSON.stringify(snapshot(backup)) !== JSON.stringify(before)) throw new Error("previous pack changed after replacement");
+        removeKnown(backup);
       } catch (error) {
         console.error(`Previous pack retained at ${backup}: ${error.message}`);
         return;
       }
     }
   } finally {
-    if (!existsSync(backup)) rmSync(staging, { recursive: true, force: true });
+    try {
+      removeKnown(generated);
+      if (!existsSync(backup)) rmdirSync(staging);
+    } catch (error) {
+      console.error(`Staging retained at ${staging}: ${error.message}`);
+    }
   }
 }
 
@@ -490,7 +537,9 @@ function main(argv) {
     console.log(`content:opening ok (${tree.size} files)`);
     return 0;
   }
-  replacePack(PACK_DIRECTORY, tree);
+  const contentPath = relative(join(repoRoot, "content"), PACK_DIRECTORY);
+  const lockPath = contentPath !== "" && !contentPath.startsWith("..") && !contentPath.startsWith("/") ? join(repoRoot, "content", "catalog.json.generate.lock") : null;
+  replacePack(PACK_DIRECTORY, tree, lockPath);
   console.log(`content:opening wrote ${tree.size} files to ${relative(repoRoot, PACK_DIRECTORY)}`);
   return 0;
 }
