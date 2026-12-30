@@ -1221,9 +1221,10 @@ export function createDocumentWorkspace(options: WorkspaceOptions): DocumentWork
         if (!discarded.ok) return discarded;
         return discarded;
       }
+      const discardRevertedDrafts = pendingEditsOf(document).captureRevert();
       const reverted = await document.revert(head);
       if (!reverted.ok) return { ok: false, reason: "failed", failure: reverted.failure };
-      await pendingEditsOf(document).settle("revert");
+      await discardRevertedDrafts();
       return reverted;
     },
     saveCopy,

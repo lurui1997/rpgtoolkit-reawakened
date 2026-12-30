@@ -43,6 +43,8 @@ export interface PendingEditWork {
   refusal?(reason: SettleReason | undefined): string | null;
   /** Whether the view holds text the document does not (typed but not yet applied), so closing or reverting must ask first. */
   holdsDraft?(): boolean;
+  /** Capture the work a confirmed revert may discard, without discarding edits made after capture. */
+  captureRevert?(): () => void;
   /**
    * Stop (`true`) or allow (`false`) the author starting new text in this view. A host that saves asynchronously locks the
    * view before it asks for the settlement and unlocks it once the save is over, so text cannot appear between what the
@@ -61,6 +63,8 @@ export interface PendingEdits {
   settle(reason?: SettleReason): Promise<SettleOutcome>;
   /** Whether any registered view holds text the document does not. */
   holdsDraft(): boolean;
+  /** Capture supported views before an asynchronous revert; other views receive their usual revert settlement. */
+  captureRevert(): () => Promise<SettleOutcome>;
   /** Lock or unlock every registered view's text entry (see `PendingEditWork.lock`). */
   lock(locked: boolean): void;
 }
@@ -86,6 +90,17 @@ export function createPendingEdits(): PendingEdits {
     },
     busy,
     holdsDraft,
+    captureRevert() {
+      const captured = [...works].map((work) => ({ work, discard: work.captureRevert?.() }));
+      return async () => {
+        await Promise.all(captured.map(async ({ work, discard }) => {
+          if (!works.has(work)) return;
+          if (discard === undefined) await work.idle("revert");
+          else discard();
+        }));
+        return this.settle("query");
+      };
+    },
     lock(next) {
       if (next === locked) return;
       locked = next;

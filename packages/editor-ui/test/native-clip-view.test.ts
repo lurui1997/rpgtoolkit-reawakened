@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { createDocumentIdentity, createPendingEdits, openNativeClipDocument, type NativeClipCommand } from "@tk-reawakened/editor-model";
+import { asNativeClipDocument, createDocumentIdentity, createDocumentWorkspace, createPendingEdits, openNativeClipDocument, type NativeClipCommand } from "@tk-reawakened/editor-model";
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
 import type { NativeClipViewDocument } from "../src/native-clip-view.tsx";
 import type { mount as mountEditor } from "../src/index.ts";
@@ -152,6 +152,74 @@ test("each clip field is one undo step, and a wrong one stops the save until it 
       deepEqual(await edits.settle("explicit"), { ok: true });
     }
   } finally {
+    handle.dispose();
+    root.remove();
+  }
+});
+
+test("revert keeps a clip field typed after the file read starts (#5491)", async () => {
+  const path = "Misc/walk.tkranm";
+  const text = "contract: animation-clip\nversion: 1.0.0-pre.1\ncanvas: {width: 32, height: 32}\ndelay: 0.1\nframes:\n  - image: bitmap/walk.png\n";
+  const host = createMemoryPlatformServices({ files: { [path]: new TextEncoder().encode(text) } });
+  // The test compiler's ES library predates Promise.withResolvers.
+  const gate = () => {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+  let started = gate();
+  let release = gate();
+  let hold = false;
+  let failRead = false;
+  const fs = {
+    ...host.fs,
+    async readProject(project: string, name: string) {
+      if (hold && name === path) { started.resolve(); await release.promise; }
+      return failRead ? { ok: false as const, error: { code: "io-error" as const, message: "read refused" } } : host.fs.readProject(project, name);
+    },
+  };
+  const workspace = createDocumentWorkspace({ projectId: "memory-project", services: { fs, dialogs: host.dialogs, capabilities: host.capabilities } });
+  const opened = await workspace.open(path);
+  ok(opened.ok);
+  const model = asNativeClipDocument(opened.document);
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pendingEdits = workspace.pendingEdits(model);
+  const handle = mount(root, { nativeRegionBrushAuthoring: null, document: model, services: host, pendingEdits });
+  const width = root.querySelector<HTMLInputElement>('[aria-label="Canvas width (pixels)"]')!;
+  const delay = root.querySelector<HTMLInputElement>('[aria-label="Delay (seconds)"]')!;
+  try {
+    await act(() => { width.focus(); width.value = "-2"; width.dispatchEvent(new Event("input", { bubbles: true })); });
+    hold = true;
+    const reverting = workspace.revert(model, "confirmed");
+    await started.promise;
+    await act(() => { delay.focus(); delay.value = "-1"; delay.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { release.resolve(); ok((await reverting).ok); });
+    equal(width.value, "32", "the draft already confirmed for discard is cleared");
+    equal(delay.value, "-1", "later text remains in its field");
+    equal(pendingEdits.holdsDraft(), true, "later text remains unsaved");
+    deepEqual(host.bytesOf(path), new TextEncoder().encode(text));
+
+    started = gate();
+    release = gate();
+    const secondRevert = workspace.revert(model, "confirmed");
+    await started.promise;
+    await act(() => { delay.value = "-3"; delay.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { release.resolve(); ok((await secondRevert).ok); });
+    equal(delay.value, "-3", "new text in an already-held field is retained too");
+    equal(pendingEdits.holdsDraft(), true);
+
+    started = gate();
+    release = gate();
+    failRead = true;
+    const failedRevert = workspace.revert(model, "confirmed");
+    await started.promise;
+    await act(() => { delay.value = "-4"; delay.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { release.resolve(); equal((await failedRevert).ok, false); });
+    equal(delay.value, "-4", "a failed read leaves the later draft untouched");
+    deepEqual(host.bytesOf(path), new TextEncoder().encode(text));
+  } finally {
+    release.resolve();
     handle.dispose();
     root.remove();
   }
