@@ -866,3 +866,16 @@ after = []
 hitl = false
 risk = "medium"
 references = ["docs/spec/engine/plugins-and-battle.md#e-80-project-menu", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5438"]
+
+[[entry]]
+id = 67
+tracker_id = "#5484"
+type = "story"
+title = "Bound and safely clean retained opening-pack recovery directories"
+description = "After #4581, opening-pack regeneration retains previous packs and partial staging. Provide a bounded, explicit recovery cleanup workflow without deleting user data or following symlinks."
+verify = "Report retained paths and sizes; test concurrent replacement and interrupted cleanup. Preserve changed or unrecognized data. If safe deletion cannot be guaranteed, retain manual cleanup and explain the limitation."
+covers = ["E6"]
+after = []
+hitl = false
+risk = "high"
+references = ["https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5484", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/4581"]
