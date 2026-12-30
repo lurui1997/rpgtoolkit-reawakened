@@ -328,6 +328,22 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
   const focusedPoint = useRef<string | null>(null);
   const pointDraftKey = (baseIndex: number, pointIndex: number, axis: "x" | "y"): string => `point:${baseIndex}:${pointIndex}:${axis}`;
   const hasUncommittedPointDrafts = (): boolean => [...pointDrafts.current.values()].some((draft) => !draft.committed);
+  const pointVersions = useRef<number[]>([]);
+  const detachPointDraft = (key: string): void => {
+    const draft = pointDrafts.current.get(key);
+    if (draft === undefined) return;
+    pointDrafts.current.delete(key);
+    appearanceDraftFailures.current.delete(key);
+    draftBoxes.current.delete(key);
+    if (focusedPoint.current === key) focusedPoint.current = null;
+    if (draft.committed) return;
+    const detached = `detached-point:${draft.sequence}`;
+    pointDrafts.current.set(detached, draft);
+    appearanceDraftFailures.current.set(detached, {
+      value: draft.value,
+      message: `The polygon changed; discard the unplaced coordinate ${draft.value === "" ? "(empty)" : `"${draft.value}"`} before saving.`,
+    });
+  };
   const pointDraftRefusal = (): string | null => {
     for (const [key, draft] of pointDrafts.current) {
       if (draft.committed) continue;
@@ -565,28 +581,15 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
   const observedBases = useRef([...copiedBases(bases)]);
   const pendingBases = useRef(new Map<number, ActorBase>());
   // External polygon edits do not identify surviving vertices, so keep drafts unplaced rather than attach them to the wrong point.
-  {
-    for (const [key, draft] of pointDrafts.current) {
-      if (!key.startsWith("point:") || sameBase(observedBases.current[draft.baseIndex], bases[draft.baseIndex])
-        || (pendingBases.current.has(draft.baseIndex) && sameBase(pendingBases.current.get(draft.baseIndex), bases[draft.baseIndex]))) continue;
-      pointDrafts.current.delete(key);
-      appearanceDraftFailures.current.delete(key);
-      draftBoxes.current.delete(key);
-      if (focusedPoint.current === key) focusedPoint.current = null;
-      if (draft.committed) continue;
-      const detached = `detached-point:${draft.sequence}`;
-      pointDrafts.current.set(detached, draft);
-      appearanceDraftFailures.current.set(detached, {
-        value: draft.value,
-        message: `The polygon changed; discard the unplaced coordinate ${draft.value === "" ? "(empty)" : `"${draft.value}"`} before saving.`,
-      });
-    }
-  }
   for (let index = 0; index < Math.max(observedBases.current.length, bases.length); index += 1) {
-    if (!pendingBases.current.has(index) || !sameBase(pendingBases.current.get(index), bases[index])) {
-      if (bases[index] === undefined) delete observedBases.current[index];
-      else observedBases.current[index] = bases[index]!;
+    if (sameBase(observedBases.current[index], bases[index])
+      || (pendingBases.current.has(index) && sameBase(pendingBases.current.get(index), bases[index]))) continue;
+    pointVersions.current[index] = (pointVersions.current[index] ?? 0) + 1;
+    for (const [key, draft] of pointDrafts.current) {
+      if (key.startsWith("point:") && draft.baseIndex === index) detachPointDraft(key);
     }
+    if (bases[index] === undefined) delete observedBases.current[index];
+    else observedBases.current[index] = bases[index]!;
   }
   const baseStructureDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseStructureCount > 0 || pendingBaseStructureCommands.current > 0;
   const baseCoordinatesDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCount > 0 || pendingBaseRemovalCommands.current > 0;
@@ -685,16 +688,27 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     edit: BaseEdit,
     structural = false,
     removal = false,
-    coordinateDraft?: { readonly key: string; readonly value: string; readonly sequence: number },
+    coordinateDraft?: { readonly key: string; readonly value: string; readonly sequence: number; readonly baseIndex: number; readonly version: number },
     clearDraftBase?: number,
     removedPoint?: { readonly baseIndex: number; readonly pointIndex: number },
+    targetBase?: number,
   ): void => {
+    const guardedBase = coordinateDraft?.baseIndex ?? removedPoint?.baseIndex ?? clearDraftBase ?? targetBase;
+    const guardedVersion = guardedBase === undefined ? 0 : (pointVersions.current[guardedBase] ?? 0);
     queuedBaseEdits.current.push(edit);
     baseDraft.current = edit(baseDraft.current);
     enqueueBaseWork(async () => {
       const operation = queuedBaseEdits.current.shift();
       if (operation === undefined) return;
       const committed = copiedBases(doc.getSnapshot().vectorBases ?? []);
+      if (guardedBase !== undefined && ((coordinateDraft?.version ?? guardedVersion) !== (pointVersions.current[guardedBase] ?? 0)
+        || !sameBase(observedBases.current[guardedBase], committed[guardedBase]))) {
+        for (const [key, draft] of pointDrafts.current) {
+          if (key.startsWith("point:") && draft.baseIndex === guardedBase) detachPointDraft(key);
+        }
+        setFeedback("The polygon changed before the edit was applied. Try the edit again.");
+        return;
+      }
       const changed = operation(committed);
       if (removedPoint !== undefined && (changed[removedPoint.baseIndex]?.points.length ?? 0) === (committed[removedPoint.baseIndex]?.points.length ?? 0)) return;
       const changedBases = changed.flatMap((base, index) => sameBase(base, committed[index]) ? [] : [index]);
@@ -706,7 +720,8 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       );
       for (const index of changedBases) {
         pendingBases.current.delete(index);
-        if (success) observedBases.current[index] = changed[index]!;
+        if (success && sameBase(doc.getSnapshot().vectorBases?.[index], changed[index])) observedBases.current[index] = changed[index]!;
+        else if (success && sameBase(doc.getSnapshot().vectorBases?.[index], committed[index])) observedBases.current[index] = committed[index]!;
       }
       if (coordinateDraft !== undefined && success) finishPointDraft(coordinateDraft.key, coordinateDraft.sequence);
       if (clearDraftBase !== undefined && success) clearPointDraftsForBase(clearDraftBase);
@@ -794,6 +809,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     const key = pointDraftKey(baseIndex, pointIndex, axis);
     const sequence = setPointDraft(key, baseIndex, rawValue, !Number.isInteger(value));
     if (!Number.isInteger(value)) return;
+    const version = pointVersions.current[baseIndex] ?? 0;
     submitBases((current) => {
       const next = copiedBases(current);
       const points = [...(next[baseIndex]?.points ?? [])];
@@ -803,7 +819,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       const changed = [...next];
       changed[baseIndex] = { points };
       return changed;
-    }, false, false, { key, value: rawValue, sequence });
+    }, false, false, { key, value: rawValue, sequence, baseIndex, version });
   };
   const leavePoint = (key: string): void => {
     if (focusedPoint.current === key) focusedPoint.current = null;
@@ -852,7 +868,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
       const changed = [...next];
       changed[baseIndex] = { points };
       return changed;
-    });
+    }, false, false, undefined, undefined, undefined, baseIndex);
   };
   const replaceBase = (index: number, points: readonly ActorPoint[]): void => {
     if (disabled || snapshot.graphicsUnavailable !== null) return;
