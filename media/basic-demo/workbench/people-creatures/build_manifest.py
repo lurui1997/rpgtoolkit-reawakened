@@ -317,8 +317,8 @@ def main():
         "summary": "Eight human roles and six creatures with four-direction world clips and five-stance battle clips, plus starter character and opponent files.",
         "releaseStatus": {
             "state": "provisional",
-            "reason": "Provisional for two reasons: the supplied Hero and Mum art has no complete provenance record, and the new art is flat procedural library art whose visual quality does not meet the established painted reference. The supplied reference remains authoritative for Hero and Mum; the new characters are labelled by their design authority, and the named cast's undepicted appearances stay unknown.",
-            "blockers": [s["id"] for s in SOURCES if not s["provenanceComplete"]],
+            "reason": "Provisional pending visual review of the people and creatures against the established reference. Incomplete tool records are retained with their sources and do not themselves block release. The supplied reference remains authoritative for Hero and Mum.",
+            "blockers": ["visual-review"],
         },
         "compatibility": {
             "visualQuality": "not release quality: the new people and creatures are flat-shaded procedural art; see workbench/people-creatures/proof/style-side-by-side.png. The supplied Hero and Mum art is the visual reference and is not matched.",

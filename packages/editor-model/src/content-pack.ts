@@ -775,7 +775,7 @@ export function packStarter(catalog: ContentCatalog, id: string, item: { readonl
   const uncleared = manifest.licences.some((licence) => licence.spdx === "NOASSERTION" && /not (?:represented as )?cleared/i.test(licence.statement));
   const warning = (draft ? " Draft content: some art is a placeholder study; not for release." : "")
     + (uncleared ? " Rights are not cleared for this pack; not for release." : "")
-    + (unrecorded ? " Some source terms were not recorded, so the dedication holds only to the extent the project holds rights in this material; the copied notice says which." : "")
+    + (unrecorded ? " Some source terms were not recorded; the copied notice says which." : "")
     + (unverified ? " Some source terms were not verified; the copied notice says which." : "");
   const provenance = `${spdx}, as recorded per file in the pack and copied to Notices/${manifest.id}.md.${warning}`;
   return {

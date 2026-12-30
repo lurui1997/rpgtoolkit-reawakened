@@ -211,9 +211,10 @@ test("eight people and six creatures, each with provenance that does not claim m
       equal(asset.source.battle, asset.id === "hero" ? "selected-hero-battle" : "selected-mum-battle");
     }
   }
-  const incomplete = manifest.sources.filter((source) => !source.provenanceComplete).map((source) => source.id).sort();
-  deepEqual(manifest.releaseStatus.blockers.slice().sort(), incomplete, "the release blockers are exactly the sources with incomplete provenance");
-  equal(manifest.releaseStatus.state, incomplete.length === 0 ? "cleared" : "provisional");
+  const incomplete = manifest.sources.filter((source) => !source.provenanceComplete).map((source) => source.id);
+  ok(incomplete.includes("supplied-hero-mum"), "missing tool details remain recorded");
+  deepEqual(manifest.releaseStatus.blockers, ["visual-review"], "missing tool details do not block release; visual review remains distinct");
+  equal(manifest.releaseStatus.state, "provisional");
   // Every source that lists an input from the archive points at a file that exists there.
   for (const source of manifest.sources) {
     for (const input of source.inputs.filter((name) => name.startsWith("reference/") || name.startsWith("Bitmap/") && !name.includes("<"))) {

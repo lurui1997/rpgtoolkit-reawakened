@@ -23,6 +23,8 @@ context: []
 The owner clarified on 2026-12-30 that supplied artwork is CC0 (#5497). The opening generator records that decision while preserving unrecorded provider, account and terms. Separate warnings report actual placeholders, uncleared licences and unrecorded or unverified terms without inferring one from another. The family manifest still records incomplete provenance and its separate visual review; generated notices, catalog and bundle were refreshed.
 ## Plan Change Log
 ## Review Triage Log
+- Medium, patched: an uncleared `NOASSERTION` pack with unrecorded terms was incorrectly described as having a dedication. The generic missing-terms notice no longer assumes one; a combined-case regression covers both warnings.
+- Medium, patched: the family manifest treated every incomplete provenance record as a release blocker despite the owner's CC0 clarification. Incomplete records remain on their sources; the independent visual review is the only recorded blocker.
 ## Verification
 **Commands:**
 - Run focused provenance, manifest and pack tests and generator consistency checks.

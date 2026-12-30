@@ -608,8 +608,13 @@ test("the extras show their CC0 provenance and an uncleared pack still warns bef
   doesNotMatch(extras?.provenance ?? "", /not for release/);
   const plain = STARTER_DEFINITIONS.find((definition) => definition.id === "start-board");
   doesNotMatch(plain?.provenance ?? "", /not for release/, "an item with no warning shows none");
-  const uncleared = packStarter({ release: "test", packs: [unclearedPack()] }, "uncleared", { id: "uncleared", excludes: [] });
+  const base = unclearedPack();
+  const uncleared = packStarter({ release: "test", packs: [base] }, "uncleared", { id: "uncleared", excludes: [] });
   match(uncleared.provenance, /^NOASSERTION, as recorded per file in the pack and copied to Notices\/uncleared\.md\. Rights are not cleared for this pack; not for release\.$/);
+  const unknownTerms: ContentPack = { ...base, manifest: { ...base.manifest, sources: base.manifest.sources.map((source) => ({ ...source, terms: "Provider terms were not recorded." })) } };
+  const combined = packStarter({ release: "test", packs: [unknownTerms] }, "uncleared", { id: "uncleared", excludes: [] });
+  match(combined.provenance, /Rights are not cleared.*Some source terms were not recorded/);
+  doesNotMatch(combined.provenance, /dedication/i);
 });
 
 test("creating the Demo writes its board, character and items, sets the start in the main file, and leaves Blank empty", async () => {
