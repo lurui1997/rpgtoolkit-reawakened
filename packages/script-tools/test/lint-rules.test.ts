@@ -247,6 +247,40 @@ test("startup autoLocal does not make implicit lambda assignments global", () =>
   deepEqual(result.diagnostics.filter((item, index) => item.rule === "lint/unknown-command" && result.programs[index] === "game.prg").map((item) => item.message.match(/`([^`]+)`/)?.[1]), ["implicit"]);
 });
 
+test("startup autoLocal follows statement order and respects disabling", () => {
+  const document = buildIndex([
+    { name: "game.prg", ref: { kind: "inline", text: "before()\nlocalOnly()\nafter()\n", ir: "1" } },
+    { name: "startup.prg", ref: { kind: "inline", text: "before = () => 1\nautoLocal(1)\nlocalOnly = () => 1\nautoLocal(0)\nafter = () => 1\n", ir: "1" } },
+  ], { startups: [{ program: "startup.prg", package: "fixture" }] });
+  const result = lint(document, { plugins });
+  deepEqual(result.diagnostics.filter((item, index) => item.rule === "lint/unknown-command" && result.programs[index] === "game.prg").map((item) => item.message.match(/`([^`]+)`/)?.[1]), ["localOnly"]);
+});
+
+test("later startup global writes replace earlier callable bindings", () => {
+  const document = buildIndex([
+    { name: "game.prg", ref: { kind: "inline", text: "special()\nkept()\n", ir: "1" } },
+    { name: "first.prg", ref: { kind: "inline", text: "special = () => 1\nkept = () => 1\n", ir: "1" } },
+    { name: "second.prg", ref: { kind: "inline", text: "autoLocal(1)\nspecial = 0\nlocal(kept) = 0\n", ir: "1" } },
+  ], { startups: [{ program: "first.prg", package: "one" }, { program: "second.prg", package: "two" }] });
+  const result = lint(document, { plugins });
+  deepEqual(result.diagnostics.filter((item, index) => item.rule === "lint/unknown-command" && result.programs[index] === "game.prg").map((item) => item.message.match(/`([^`]+)`/)?.[1]), ["special"]);
+});
+
+test("startup callable bindings shadow built-ins for command arity", () => {
+  const source = "delay()\nstart()\n";
+  const startup = "delay = () => 1\n";
+  const checked = (text: string) => {
+    const document = buildIndex([
+      { name: "game.prg", ref: { kind: "inline", text: source, ir: "1" } },
+      { name: "startup.prg", ref: { kind: "inline", text, ir: "1" } },
+    ], { startups: [{ program: "startup.prg", package: "fixture" }] });
+    const result = lint(document, { plugins });
+    return result.diagnostics.filter((item, index) => item.rule === "lint/command-arity" && result.programs[index] === "game.prg").map((item) => item.message.match(/`([^`]+)`/)?.[1]);
+  };
+  deepEqual(checked(startup), ["start"]);
+  deepEqual(checked(`${startup}delay = 0\n`), ["delay", "start"]);
+});
+
 test("in a closed project a function with no static use is a hint; a call, read, string or entry point is a use", () => {
   const project = { closed: true as const, entryPoints: ["onload"] };
   const text = 'function spare() { return 1 }\nfunction called() { return 1 }\nfunction held() { return 1 }\nfunction named() { return 1 }\nfunction onLoad() { return 1 }\ncalled()\nh = held\non("tick", "named")\n';
