@@ -11,7 +11,7 @@ import { triggerPhaseRegistration } from "../src/triggers/runtime.ts";
 import { resetUiForProgramStart } from "../src/save/sections/ui.ts";
 import { resolveManifestPlugins } from "../src/engine/boot.ts";
 import { ensureScriptScreen, SCRIPT_SCREEN, surfaceBytesEncodedForDiagnostics } from "../src/raster/surfaces.ts";
-import { snapshot } from "../src/save/snapshot.ts";
+import { restoreGameState, snapshot } from "../src/save/snapshot.ts";
 
 function boardBytes(board: Board): Uint8Array {
   const encoded = writeBoard(board);
@@ -274,6 +274,97 @@ test("ordinary pointer down and up activates an enabled button slot once", () =>
   if (state === undefined) throw new Error("expected captured game state");
   equal(state.input.keys.filter((key) => key.action === "slot:primary").length, 1);
   equal(state.input.pendingActions.filter((action) => action === "confirm").length, 1);
+});
+test("same-tick author surface activations are delivered in order on successive script passes", () => {
+  const capture = captureState();
+  const source = [
+    'uiBegin("title", "menu", 0, 0, 16, 16)',
+    'uiItem("First")',
+    'uiItem("Second")',
+    'uiEnd()',
+    'sleep(1)',
+    'first = uiActivated()',
+    'sleep(1)',
+    'second = uiActivated()',
+    'end()',
+  ].join("\n");
+  const engine = programEngine(source, [capture.registration]);
+  const replay = programEngine(source, []);
+  engine.advance(1, []);
+  replay.advance(1, []);
+  const clicks = [
+    { tick: 1, event: { kind: "pointer" as const, x: 5, y: 3, buttons: 1 } },
+    { tick: 1, event: { kind: "pointer" as const, x: 5, y: 3, buttons: 0 } },
+    { tick: 1, event: { kind: "pointer" as const, x: 5, y: 12, buttons: 1 } },
+    { tick: 1, event: { kind: "pointer" as const, x: 5, y: 12, buttons: 0 } },
+  ];
+  equal(engine.advance(1, clicks).stateHash, replay.advance(1, clicks).stateHash);
+  const first = capture.state();
+  if (first === undefined) throw new Error("expected captured game state");
+  equal(first.vm.globals.first, 0);
+  const restored = restoreGameState(snapshot(first));
+  deepEqual(restored.ui.surfaceActivationQueue.map((claim) => claim.index), [1]);
+  equal(engine.advance(1, []).stateHash, replay.advance(1, []).stateHash);
+  const second = capture.state();
+  if (second === undefined) throw new Error("expected captured game state");
+  equal(second.vm.globals.second, 1);
+});
+test("same-tick repeated keyboard and controller confirms retain both activations", () => {
+  for (const kind of ["key", "gamepad"] as const) {
+    const capture = captureState();
+    const engine = programEngine([
+      'uiBegin("title", "menu", 0, 0, 16, 16)',
+      'uiItem("First")',
+      'uiEnd()',
+      'sleep(1)',
+      'first = uiActivated()',
+      'sleep(1)',
+      'second = uiActivated()',
+      'end()',
+    ].join("\n"), [capture.registration]);
+    engine.advance(1, []);
+    if (kind === "key") {
+      engine.advance(1, [true, false, true, false].map((down) => ({
+        tick: 1, event: { kind: "key" as const, name: "ENTER", code: "Enter", char: null, down },
+      })));
+    } else {
+      engine.advance(1, [1, 0, 1, 0].map((buttons) => ({
+        tick: 1, event: { kind: "gamepad" as const, device: 0, connected: true, axes: { x: 0, y: 0 }, buttons },
+      })));
+    }
+    engine.advance(1, []);
+    const state = capture.state();
+    if (state === undefined) throw new Error("expected captured game state");
+    equal(state.vm.globals.first, 0, kind);
+    equal(state.vm.globals.second, 0, kind);
+  }
+});
+test("queued surface confirmations do not hide an unrelated key from the script", () => {
+  const capture = captureState();
+  const engine = programEngine([
+    'uiBegin("title", "menu", 0, 0, 16, 16)',
+    'uiItem("First")',
+    'uiEnd()',
+    'sleep(1)',
+    'first = uiActivated()',
+    'other = Get()',
+    'sleep(1)',
+    'second = uiActivated()',
+    'end()',
+  ].join("\n"), [capture.registration]);
+  engine.advance(1, []);
+  engine.advance(1, [
+    ...[true, false, true, false].map((down) => ({
+      tick: 1, event: { kind: "key" as const, name: "ENTER", code: "Enter", char: null, down },
+    })),
+    { tick: 1, event: { kind: "key", name: "A", code: "KeyA", char: "a", down: true } },
+  ]);
+  engine.advance(1, []);
+  const state = capture.state();
+  if (state === undefined) throw new Error("expected captured game state");
+  equal(state.vm.globals.first, 0);
+  equal(state.vm.globals.other, "A");
+  equal(state.vm.globals.second, 0);
 });
 test("same-tick gamepad confirm transitions activate the published author surface", () => {
   const capture = captureState();
