@@ -1,6 +1,6 @@
 {
   "subject": "Supplied Hero and Mum artwork",
-  "status": "source/tool details missing; not clearance and not proof of no rights",
+  "status": "Owner-confirmed CC0 artwork; generation tool and provider terms remain unrecorded",
   "known": [
     {
       "what": "Commits that added the sheets",
@@ -27,6 +27,7 @@
       "what": "Owner policy",
       "evidence": [
         "docs/design/basic-demo/starter-contract.md (owner correction, 2026-12-05): use the supplied artwork as established creative work; record and investigate missing source/tool details without presenting missing evidence as clearance or as proof reuse is forbidden; do not replace chosen designs to bypass a rights question",
+        "Owner clarification, 2026-12-30 (#5497): the supplied artwork is CC0; unrecorded tool details do not change that artwork statement.",
         "GitHub #4562, #4566"
       ]
     }
@@ -35,7 +36,7 @@
     "Tool/service and model used for each supplied sheet (1x drafts, 2x masters, corrected directional sheets)",
     "Prompts, seeds and reference inputs except the stated Mum-study references",
     "The exact date of generation (only repository addition dates are known)",
-    "Terms under which the supplier published the sheets, beyond the repository's CC0-to-the-extent-we-hold-rights statement"
+    "The generating provider, account and applicable provider terms for each corrected sheet"
   ],
   "investigated": [
     "git log --follow and commit bodies for every supplied sheet",

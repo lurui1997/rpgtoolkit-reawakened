@@ -195,6 +195,9 @@ test("eight people and six creatures, each with provenance that does not claim m
   deepEqual(manifest.assets.filter((asset) => asset.kind === "creature").map((asset) => asset.id), ["slime", "bat", "beetle", "wolf", "wisp", "golem"]);
   const licences = new Map(manifest.licences.map((licence) => [licence.id, licence]));
   const sources = new Map(manifest.sources.map((source) => [source.id, source]));
+  equal(licences.get("supplied-art-unrecorded")?.spdx, "CC0-1.0", "the owner confirmed the supplied artwork is CC0");
+  equal(licences.get("ai-generated-output")?.spdx, "CC0-1.0", "the project dedicates its generated art under CC0");
+  equal(sources.get("supplied-hero-mum")?.provenanceComplete, false, "the tool details remain unrecorded");
   for (const file of manifest.files) ok(sources.has(file.source), `${file.path} names an unknown source ${file.source}`);
   for (const source of manifest.sources) {
     const licence = licences.get(source.licence);

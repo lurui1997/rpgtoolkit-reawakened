@@ -573,10 +573,32 @@ test("the Demo item is exclusive with the plain items it replaces, and the wizar
   match(demo.writes, new RegExp(`^${OPENING.manifest.files.length} files \\((?:\\d+ KB|[\\d.]+ MB)\\) in Bitmap`));
   match(demo.writes, /first board home\.brd, first character rowan\.tem, no start-up program, game-over program game-over\.prg, the built-in menu and battle, packages stock_battle, stock_menu, game_menu, random battles disabled/);
   match(demo.provenance, /CC0-1\.0 and MIT/);
-  match(demo.provenance, /Draft content: some art is a placeholder study and some source terms are not verified/);
+  match(demo.provenance, /Some source terms were not recorded/);
+  doesNotMatch(demo.provenance, /placeholder|not for release/i);
   equal(validateNewProject({ gameName: "Demo", mainFile: "Demo.gam", starters: ["basic-demo", "start-board"] }).length, 1);
   match(validateNewProject({ gameName: "Demo", mainFile: "Demo.gam", starters: ["basic-demo", "start-board"] })[0]!.message, /cannot be chosen together with Empty start board/);
   equal(validateNewProject({ gameName: "Demo", mainFile: "Demo.gam", starters: ["basic-demo"] }).length, 0);
+});
+
+test("unknown tool terms do not imply placeholder art, and actual placeholders still warn", () => {
+  const base = small("provenance-example");
+  const item = (terms: string | null, modifications: string) => {
+    const fixture: ContentPack = {
+      ...base,
+      manifest: { ...base.manifest, sources: base.manifest.sources.map((source) => ({ ...source, terms, modifications })) },
+    };
+    return packStarter({ release: "test", packs: [fixture] }, fixture.manifest.id, { id: fixture.manifest.id, excludes: [] });
+  };
+  const unverified = item("The provider terms are unverified.", "Finished art.");
+  equal(unverified.unavailable, null);
+  match(unverified.provenance, /terms.*not.*verified/i);
+  doesNotMatch(unverified.provenance, /placeholder|not for release/i);
+  const placeholder = item(null, "Placeholder study.");
+  match(placeholder.provenance, /placeholder.*not for release/i);
+  doesNotMatch(placeholder.provenance, /terms.*not.*verified/i);
+  const both = item("The provider terms are unverified.", "Placeholder study.");
+  match(both.provenance, /placeholder.*not for release/i);
+  match(both.provenance, /terms.*not.*verified/i);
 });
 
 test("the extras show their CC0 provenance and an uncleared pack still warns before installation", () => {
