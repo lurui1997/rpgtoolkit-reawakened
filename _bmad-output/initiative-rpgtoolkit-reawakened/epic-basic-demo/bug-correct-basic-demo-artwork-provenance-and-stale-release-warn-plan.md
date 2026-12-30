@@ -3,7 +3,7 @@ title: 'Correct BASIC DEMO artwork provenance'
 type: 'bugfix'
 ticket: '68'
 created: '2026-12-30'
-status: 'in-review'
+status: done
 baseline_revision: 'a9cdd1f9b5f5cf82459f3b917d5a789441377eb2'
 route: 'oneshot'
 route_source: 'auto'
