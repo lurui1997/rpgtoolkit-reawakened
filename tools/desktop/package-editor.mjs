@@ -38,8 +38,7 @@ if (target === undefined) {
   process.exit(2);
 }
 
-execFileSync(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "-b"], { cwd: root, stdio: "inherit" });
-execFileSync(process.execPath, [join(here, "build-editor.mjs")], { cwd: root, stdio: "inherit" });
+execFileSync("pnpm", ["run", "editor:build"], { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
 
 // A stale output directory would let yesterday's installer pass for today's; rebuild it from nothing.
 rmSync(output, { recursive: true, force: true });
