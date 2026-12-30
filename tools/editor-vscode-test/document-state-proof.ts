@@ -5,9 +5,9 @@ type DocumentState = "All changes saved" | "Unsaved changes";
 export type ExpectDocument = (state: DocumentState) => Promise<void>;
 
 export async function expectVscodeTabState(page: Page, expect: typeof playwrightExpect, path: string, dirty: boolean, groups = 1): Promise<void> {
-  const resource = `/${path.replace(/^\/+/, "")}`;
+  const resource = `~/${path.replace(/^\/+/, "")}`;
   const tabs = page.locator(".monaco-workbench .tab").filter({
-    has: page.locator(`.monaco-icon-label[aria-label$=${JSON.stringify(resource)}]`),
+    has: page.locator(`.monaco-icon-label[aria-label=${JSON.stringify(resource)}]`),
   });
   await expect(tabs).toHaveCount(groups);
   for (const tab of await tabs.all()) {

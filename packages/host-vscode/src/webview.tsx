@@ -70,7 +70,9 @@ window.addEventListener("message", async (event: MessageEvent<ViewMessage>) => {
     announcement.setAttribute("aria-label", "Document edit state");
     document.body.append(announcement);
     const announce = (): void => {
-      const text = remote.getSnapshot().dirty ? "Document has unsaved changes" : "";
+      const text = remote.getSnapshot().dirty
+        ? "Document has unsaved changes"
+        : "No accepted document changes are unsaved. Check the editor for unapplied text.";
       if (announcement.textContent !== text) announcement.textContent = text;
     };
     announce();

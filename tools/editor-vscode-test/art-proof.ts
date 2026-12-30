@@ -387,7 +387,7 @@ export async function runVscodeSheetProof(page: Page, expect: Expect, workbenchU
   if (!bitmap.ok) throw new Error(bitmap.error.message);
   expect(bitmap.value.width).toBe(3);
   // The model is clean even if the workbench retains a stale dirty Undo entry (#3899).
-  await expect(frame.getByRole("status", { name: "Document edit state" })).toHaveText("");
+  await expect(frame.getByRole("status", { name: "Document edit state" })).toHaveText("No accepted document changes are unsaved. Check the editor for unapplied text.");
   const tab = page.getByRole("tab").filter({ hasText: tilesetPath.split("/").at(-1)! });
   await tab.click({ button: "middle" });
   const discardNoOp = page.locator(".monaco-dialog-box").getByRole("button", { name: "Don't Save", exact: true });

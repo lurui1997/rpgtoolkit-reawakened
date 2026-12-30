@@ -159,7 +159,7 @@ export async function runVscodeLaunchProof(
   await runCommand(page, expect, "Test: Run Example Game");
   await expect.poll(readBacking, { timeout: 30_000 }).toEqual(expectedBytes);
   await expect(tab).not.toHaveClass(/dirty/);
-  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("");
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("No accepted document changes are unsaved. Check the editor for unapplied text.");
   const playerFrame = await findPlayerFrame(page, "Player frame");
   const live = async () => await playerFrame.evaluate(() => Reflect.get(window, "__live") as {
     tick: number; board: string | null; player: unknown; stateHash: string;
@@ -689,14 +689,14 @@ export async function runVscodeGuardProof(
 
   // Text still being typed is unsaved even before the document accepts it.
   await title.fill("Not yet submitted");
-  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("");
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("No accepted document changes are unsaved. Check the editor for unapplied text.");
   await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
   await expect(editor.locator(".tkr-settings-state")).toHaveAttribute("role", "status");
   expect(await readBacking()).toEqual(raced);
   // Packaging must refuse a field the file cannot store without discarding it or changing the saved file.
   await title.fill("日本語");
   await expect(title).toHaveAttribute("aria-invalid", "true");
-  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("");
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("No accepted document changes are unsaved. Check the editor for unapplied text.");
   await expect(editor.locator(".tkr-settings-state")).toHaveText("Unsaved changes");
   await runCommand(page, expect, "RPG Toolkit: Package game", "Folder path");
   const folder = page.getByRole("textbox", { name: "Folder path" });
@@ -1767,7 +1767,7 @@ export async function runVscodeSpriteWebProof(
   const reopenedAuthoring = editor.getByRole("region", { name: "Character authoring" });
   await expect(reopenedAuthoring.getByLabel("Character name", { exact: true })).toHaveValue("Vscode proof");
   await expect(reopenedAuthoring.getByLabel("Health (HP)", { exact: true })).toHaveValue("77");
-  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("");
+  await expect(editor.getByRole("status", { name: "Document edit state" })).toHaveText("No accepted document changes are unsaved. Check the editor for unapplied text.");
   expect(await host.readBacking(spritePath)).toEqual(savedBytes);
 
   // Reopening restores the webview state and can mark the document dirty again after the earlier save. Save that
