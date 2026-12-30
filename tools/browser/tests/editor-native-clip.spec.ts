@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { evaluateStoredRead } from "./support/stored-file.ts";
 
-interface ProofWindow extends Window { __clipFolder?: FileSystemDirectoryHandle }
+interface ProofWindow extends Window {
+  __clipFolder?: FileSystemDirectoryHandle;
+  __revertReadStarted?: boolean;
+  __releaseRevertRead?: () => void;
+}
 test.use({ actionTimeout: 10_000 });
 
 test("native clip editing preserves comments and changes only the selected property line", async ({ page }, testInfo) => {
@@ -34,6 +38,37 @@ test("native clip editing preserves comments and changes only the selected prope
     return editor;
   };
   const editor = await openClip();
+
+  // Hold the actual host file read while the creator types a new clip draft.
+  await editor.getByLabel("Canvas width (pixels)").fill("-2");
+  await page.evaluate(() => {
+    const originalGetFile = FileSystemFileHandle.prototype.getFile;
+    FileSystemFileHandle.prototype.getFile = async function () {
+      if (this.name === "sword-swing.tkranm" && (window as ProofWindow).__releaseRevertRead === undefined) {
+        (window as ProofWindow).__revertReadStarted = true;
+        // The test compiler's ES library predates Promise.withResolvers.
+        await new Promise<void>((resolve) => { (window as ProofWindow).__releaseRevertRead = resolve; });
+        FileSystemFileHandle.prototype.getFile = originalGetFile;
+      }
+      return originalGetFile.call(this);
+    };
+  });
+  await page.getByRole("button", { name: "Application menu" }).click();
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: /Revert to Saved/i }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Revert to Saved", exact: true }).click();
+  await page.waitForFunction(() => (window as ProofWindow).__revertReadStarted === true);
+  await expect(editor.getByLabel("Delay (seconds)")).toBeDisabled();
+  await page.evaluate(() => (window as ProofWindow).__releaseRevertRead!());
+  await expect(editor.getByLabel("Canvas width (pixels)")).toHaveValue("64");
+  await expect(editor.getByLabel("Delay (seconds)")).toBeEnabled();
+  await expect(editor.getByLabel("Delay (seconds)")).toHaveValue("0.08");
+  await expect.poll(() => evaluateStoredRead(page, async () => {
+    const root = (window as ProofWindow).__clipFolder!;
+    const file = await (await (await root.getDirectoryHandle("Misc")).getFileHandle("sword-swing.tkranm")).getFile();
+    return [...new Uint8Array(await file.arrayBuffer())];
+  })).toEqual([...new TextEncoder().encode(original)]);
+
   await editor.getByLabel("Delay (seconds)").fill("-1");
   await page.keyboard.press("Tab");
   await expect(editor.getByRole("alert")).toBeVisible();

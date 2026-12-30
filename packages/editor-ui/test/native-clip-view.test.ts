@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { createDocumentIdentity, createPendingEdits, openNativeClipDocument, type NativeClipCommand } from "@tk-reawakened/editor-model";
+import { asNativeClipDocument, createDocumentIdentity, createDocumentWorkspace, createPendingEdits, openNativeClipDocument, type NativeClipCommand, type RevertOutcome } from "@tk-reawakened/editor-model";
 import { createMemoryPlatformServices } from "@tk-reawakened/platform-services/testing";
 import type { NativeClipViewDocument } from "../src/native-clip-view.tsx";
 import type { mount as mountEditor } from "../src/index.ts";
@@ -152,6 +152,106 @@ test("each clip field is one undo step, and a wrong one stops the save until it 
       deepEqual(await edits.settle("explicit"), { ok: true });
     }
   } finally {
+    handle.dispose();
+    root.remove();
+  }
+});
+
+test("revert fences clip fields while reordered or removed targets load (#5491)", async () => {
+  const path = "Misc/walk.tkranm";
+  const text = "contract: animation-clip\nversion: 1.0.0-pre.1\ncanvas: {width: 32, height: 32}\ndelay: 0.1\ncolourKey: {r: 255, g: 0, b: 0}\nframes:\n  - image: bitmap/a.png\n  - image: bitmap/b.png\n";
+  const host = createMemoryPlatformServices({ files: { [path]: new TextEncoder().encode(text) } });
+  // The test compiler's ES library predates Promise.withResolvers.
+  const gate = () => {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+  let started = gate();
+  let release = gate();
+  let hold = false;
+  let failRead = false;
+  let nextRead: Uint8Array | null = null;
+  const fs = {
+    ...host.fs,
+    async readProject(project: string, name: string) {
+      if (hold && name === path) { started.resolve(); await release.promise; }
+      if (failRead) return { ok: false as const, error: { code: "io-error" as const, message: "read refused" } };
+      if (hold && nextRead !== null) return { ok: true as const, value: nextRead };
+      return host.fs.readProject(project, name);
+    },
+  };
+  const workspace = createDocumentWorkspace({ projectId: "memory-project", services: { fs, dialogs: host.dialogs, capabilities: host.capabilities } });
+  const opened = await workspace.open(path);
+  ok(opened.ok);
+  const model = asNativeClipDocument(opened.document);
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pendingEdits = workspace.pendingEdits(model);
+  const handle = mount(root, { nativeRegionBrushAuthoring: null, document: model, services: host, pendingEdits });
+  const inputs = () => [...root.querySelectorAll<HTMLInputElement>('input[aria-label="Image reference"]')];
+  try {
+    await act(() => {
+      const unlock = pendingEdits.acquireLock();
+      const input = inputs()[0]!;
+      const before = new Event("beforeinput", { bubbles: true, cancelable: true });
+      input.dispatchEvent(before);
+      equal(before.defaultPrevented, true, "the input fence applies before the disabled state renders");
+      input.value = "bitmap/stale.png";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      equal(input.value, "bitmap/a.png", "a stale same-batch input is restored");
+      unlock();
+    });
+    equal(pendingEdits.holdsDraft(), false);
+    const reordered = text.replace("  - image: bitmap/a.png\n  - image: bitmap/b.png", "  - image: bitmap/b.png\n  - image: bitmap/a.png");
+    nextRead = new TextEncoder().encode(reordered);
+    hold = true;
+    let reverting!: Promise<RevertOutcome>;
+    await act(async () => { reverting = workspace.revert(model, "confirmed"); await started.promise; });
+    equal(inputs()[0]!.disabled, true, "the old frame cannot be edited while a different version loads");
+    await act(() => { inputs()[0]!.value = "bitmap/late.png"; inputs()[0]!.dispatchEvent(new Event("input", { bubbles: true })); });
+    equal(inputs()[0]!.value, "bitmap/a.png", "a stale input event cannot create a draft on the old index");
+    ok(root.textContent?.includes("Editing is paused while the current operation finishes"));
+    let releaseOther!: () => void;
+    await act(() => { releaseOther = pendingEdits.acquireLock(); });
+    await act(async () => { release.resolve(); ok((await reverting).ok); });
+    deepEqual(inputs().map((input) => input.value), ["bitmap/b.png", "bitmap/a.png"]);
+    equal(inputs()[0]!.disabled, true, "an overlapping operation keeps the field locked");
+    await act(() => releaseOther());
+    equal(inputs()[0]!.disabled, false);
+    deepEqual(host.bytesOf(path), new TextEncoder().encode(text));
+
+    const removed = reordered.replace("colourKey: {r: 255, g: 0, b: 0}\n", "");
+    nextRead = new TextEncoder().encode(removed);
+    started = gate();
+    release = gate();
+    await act(async () => { reverting = workspace.revert(model, "confirmed"); await started.promise; });
+    const red = root.querySelector<HTMLInputElement>('input[aria-label="Red"]')!;
+    equal(red.disabled, true, "a colour key being removed cannot receive text");
+    await act(() => { red.value = "100"; red.dispatchEvent(new Event("input", { bubbles: true })); });
+    equal(red.value, "255", "a stale event cannot leave untracked text on a disappearing field");
+    await act(async () => { release.resolve(); ok((await reverting).ok); });
+    equal(root.querySelector('input[aria-label="Red"]'), null);
+    equal(inputs()[0]!.disabled, false);
+    deepEqual(host.bytesOf(path), new TextEncoder().encode(text));
+
+    const delay = root.querySelector<HTMLInputElement>('input[aria-label="Delay (seconds)"]')!;
+    await act(() => { delay.focus(); delay.value = "-3"; delay.dispatchEvent(new Event("input", { bubbles: true })); });
+    started = gate();
+    release = gate();
+    failRead = true;
+    await act(async () => { reverting = workspace.revert(model, "confirmed"); await started.promise; });
+    equal(delay.disabled, true);
+    await act(() => pendingEdits.lock(true));
+    await act(async () => { release.resolve(); equal((await reverting).ok, false); });
+    equal(delay.disabled, true, "a separate lock remains in force after revert fails");
+    await act(() => pendingEdits.lock(false));
+    equal(delay.disabled, false, "the field unlocks after both operations finish");
+    equal(delay.value, "-3", "a failed revert retains the original draft");
+    equal(pendingEdits.holdsDraft(), true);
+    deepEqual(host.bytesOf(path), new TextEncoder().encode(text));
+  } finally {
+    release.resolve();
     handle.dispose();
     root.remove();
   }
