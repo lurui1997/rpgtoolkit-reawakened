@@ -55,6 +55,8 @@ export function createNativeTerrainTextEditorProvider(
   const panels = new Map<string, Set<Panel>>();
   const sceneWrites = new Map<string, Promise<void>>();
   const pendingSceneEdits = new Map<string, number>();
+  const sceneEditGenerations = new Map<string, number>();
+  const savingScenes = new Map<string, { readonly generation: number; readonly pending: boolean }>();
   /** Each open scene's asset re-read, called when a tileset document changes; a scene's own edits are not asset changes. */
   const assetReloads = new Set<() => Promise<void>>();
   /** A debounced read must not beat a save: saving is when the new bytes reach disk, so a save reads at once. */
@@ -113,9 +115,18 @@ export function createNativeTerrainTextEditorProvider(
     void task.then(() => { if (builds.get(key)?.promise === task) builds.delete(key); });
     return task;
   };
+  context.subscriptions.push(vscode.workspace.onWillSaveTextDocument(({ document }) => {
+    if (!document.uri.path.toLowerCase().endsWith(".tkrscn")) return;
+    const key = document.uri.toString();
+    savingScenes.set(key, { generation: sceneEditGenerations.get(key) ?? 0, pending: (pendingSceneEdits.get(key) ?? 0) > 0 });
+  }));
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(async (document) => {
     if (!document.uri.path.toLowerCase().endsWith(".tkrscn")) return;
-    if ((pendingSceneEdits.get(document.uri.toString()) ?? 0) > 0) {
+    const key = document.uri.toString();
+    const saving = savingScenes.get(key);
+    savingScenes.delete(key);
+    if (saving?.pending || (saving !== undefined && saving.generation !== (sceneEditGenerations.get(key) ?? 0))
+      || (pendingSceneEdits.get(key) ?? 0) > 0) {
       void vscode.window.showWarningMessage("The scene was saved while scene edits were pending. Save again after they finish to include them.");
     }
     const result = await buildSavedRevision(document);
@@ -495,7 +506,10 @@ export function createNativeTerrainTextEditorProvider(
         }
         const key = document.uri.toString();
         const editing = ["nudge-placement", "placement-floor", "edit"].includes(String(value.type));
-        if (editing) pendingSceneEdits.set(key, (pendingSceneEdits.get(key) ?? 0) + 1);
+        if (editing) {
+          pendingSceneEdits.set(key, (pendingSceneEdits.get(key) ?? 0) + 1);
+          sceneEditGenerations.set(key, (sceneEditGenerations.get(key) ?? 0) + 1);
+        }
         const task = (sceneWrites.get(key) ?? Promise.resolve()).then(() => receiveMessage(value))
           .catch((error: unknown) => { sendStatus(target, `Could not apply scene action: ${String(error)}`); })
           .finally(() => {

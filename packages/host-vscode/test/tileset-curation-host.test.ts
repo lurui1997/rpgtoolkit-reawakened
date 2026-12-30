@@ -22,7 +22,7 @@ const emptyTileset = Uint8Array.of(20, 0, 0, 0, 6, 0);
 
 // Drive the actual VS Code receivers. Only VS Code APIs are substituted; checkpoints and drafts use real project files.
 const fakeVscode = `
-export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], warnings: [], saveListeners: new Set(), choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null };
+export const state = { fs: null, open: true, listeners: 0, commands: new Map(), picks: [], errors: [], warnings: [], willSaveListeners: new Set(), saveListeners: new Set(), choiceIndex: 0, pathChoiceIndex: 0, apply: null, save: null };
 const disposable = { dispose() {} };
 const event = () => {
   state.listeners += 1;
@@ -55,7 +55,7 @@ export const workspace = {
   save: async (uri) => state.save(uri),
   onDidChangeTextDocument: event,
   onDidChangeWorkspaceFolders: event,
-  onWillSaveTextDocument: event,
+  onWillSaveTextDocument: (listener) => { state.willSaveListeners.add(listener); return { dispose() { state.willSaveListeners.delete(listener); } }; },
   onDidSaveTextDocument: (listener) => { state.saveListeners.add(listener); return { dispose() { state.saveListeners.delete(listener); } }; },
   createFileSystemWatcher: () => ({ ...disposable, onDidCreate: event, onDidChange: event, onDidDelete: event }),
   fs: {
@@ -131,7 +131,7 @@ const [{ createNativeTerrainTextEditorProvider }, { openVscodeTilesetCurationPan
   import(fakeUrl) as Promise<{
     readonly Uri: new (path: string) => vscode.Uri;
     readonly createPanel: () => TestPanel;
-    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; warnings: string[]; saveListeners: Set<(document: vscode.TextDocument) => void>; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
+    readonly state: { fs: FileSystemService; open: boolean; listeners: number; commands: Map<string, () => Promise<void>>; picks: unknown[][]; errors: string[]; warnings: string[]; willSaveListeners: Set<(event: { document: vscode.TextDocument }) => void>; saveListeners: Set<(document: vscode.TextDocument) => void>; choiceIndex: number; pathChoiceIndex: number; apply: ((edit: { change: { range: { start: number; end: number }; text: string } }) => Promise<boolean>) | null; save: (() => Promise<undefined>) | null };
   }>,
 ]).finally(() => hooks.deregister());
 
@@ -489,7 +489,7 @@ test("rapid placement nudges apply in order against the current VS Code document
   }
 });
 
-test("native save warns when a delayed placement nudge is not in the saved file", async () => {
+for (const timing of ["after notification", "before notification", "during save"] as const) test(`native save warns when a placement nudge finishes ${timing}`, async () => {
   const { host, workspace, context, gamePort } = fixture();
   const provider = createNativeTerrainTextEditorProvider(
     context, () => "", () => workspace.history,
@@ -517,11 +517,14 @@ test("native save warns when a delayed placement nudge is not in the saved file"
   };
   try {
     await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
+    if (timing === "during save") for (const listener of fake.state.willSaveListeners) listener({ document });
     const nudge = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
     await started.promise;
+    if (timing !== "during save") for (const listener of fake.state.willSaveListeners) listener({ document });
     const saved = await host.fs.writeProject(projectId, "Boards/A.tkrscn", new TextEncoder().encode(text));
     ok(saved.ok);
     dirty = false;
+    if (timing !== "after notification") { release.resolve(); await nudge; }
     for (const listener of fake.state.saveListeners) listener(document);
     match(fake.state.warnings[0] ?? "", /saved while scene edits were pending.*Save again/);
     release.resolve();
