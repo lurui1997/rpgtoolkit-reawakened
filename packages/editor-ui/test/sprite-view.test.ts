@@ -1550,6 +1550,62 @@ test("coordinate input cannot retarget a shifted vertex during pending removal",
   s.el.remove();
 });
 
+test("reordered import fences stale coordinate input and preserves the unfinished draft", { timeout: 5000 }, async () => {
+  const path = "Chrs/reordered-import.tem";
+  const sourcePath = "Chrs/reordered-source.tem";
+  const s = await setup("character", path, exampleCharacter());
+  await s.host.fs.writeProject("memory-project", sourcePath, exampleCharacter());
+  const source = await openSpriteDocument("character", s.host.fs, createDocumentIdentity("memory-project", sourcePath));
+  if (!source.ok) throw new Error("could not open the base import fixture");
+  const bases = source.document.getSnapshot().vectorBases!.map((base) => ({ points: [...base.points] }));
+  const points = bases[1]!.points;
+  bases[1] = { points: [points[1]!, points[0]!, ...points.slice(2)] };
+  ok(source.document.apply({ type: "set-sprite-bases", bases }).ok);
+  ok((await s.host.fs.writeProject("memory-project", sourcePath, source.document.serialize())).ok);
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  const readProject = s.host.fs.readProject.bind(s.host.fs);
+  const delayedFs = s.host.fs as unknown as { readProject: typeof s.host.fs.readProject };
+  delayedFs.readProject = async (projectId, assetPath) => {
+    if (assetPath === sourcePath) { started.resolve(); await gate.promise; }
+    return readProject(projectId, assetPath);
+  };
+  const { handle, graphics } = await showActivation(s);
+  const x = (number: number): HTMLInputElement => {
+    const label = [...graphics.querySelectorAll("label")].find((item) => item.textContent === `Point ${number} X`)!;
+    return graphics.querySelector<HTMLInputElement>(`#${label.htmlFor}`)!;
+  };
+  try {
+    await act(() => {
+      x(3).focus();
+      x(3).value = "";
+      x(3).dispatchEvent(new Event("input", { bubbles: true }));
+      x(3).blur();
+    });
+    await input(graphics, 'input[placeholder="Chrs/hero.tem or Item/key.itm"]', sourcePath);
+    await act(() => [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Import both bases")!.click());
+    await started.promise;
+    equal(x(2).disabled, true);
+    await act(() => { x(2).value = "71"; x(2).dispatchEvent(new Event("input", { bubbles: true })); });
+    gate.resolve();
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, bases[1]!.points, "the old row did not overwrite the imported vertex");
+    ok([...graphics.querySelectorAll("[role=alert]")].some((alert) => alert.textContent?.includes("unplaced coordinate")), "the old unfinished draft remains visible");
+    await act(() => graphics.querySelector<HTMLButtonElement>(".tkr-discard-text")!.click());
+    equal(x(2).disabled, false);
+    await act(() => { x(2).value = "72"; x(2).dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.doc.getSnapshot().vectorBases![1]!.points, [points[1], { ...points[0], x: 72 }, ...points.slice(2)]);
+    await act(() => [...graphics.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
+    await act(async () => { await setImmediate(); });
+    deepEqual(s.host.bytesOf(path), s.doc.serialize());
+  } finally {
+    gate.resolve();
+    handle.dispose();
+    s.el.remove();
+  }
+});
+
 test("base import shares the polygon queue and blocks save until queued edits finish", { timeout: 5000 }, async () => {
   const path = "Chrs/import-queue.tem";
   const sourcePath = "Chrs/import-source.tem";
@@ -1566,9 +1622,15 @@ test("base import shares the polygon queue and blocks save until queued edits fi
 
   const order: string[] = [];
   const apply = s.doc.apply.bind(s.doc);
+  const imported = deferred<void>();
   let baseApplications = 0;
   replaceApply(s.doc, async (command) => {
-    if (command.type === "set-sprite-bases") order.push(baseApplications++ === 0 ? "import" : "coordinate");
+    if (command.type === "set-sprite-bases") {
+      order.push(baseApplications++ === 0 ? "import" : "coordinate");
+      const result = apply(command);
+      if (baseApplications === 1) imported.resolve();
+      return result;
+    }
     return apply(command);
   });
   const save = s.doc.save.bind(s.doc);
@@ -1607,18 +1669,23 @@ test("base import shares the polygon queue and blocks save until queued edits fi
   if (xLabel === undefined) throw new Error("activation point X input is missing");
   const x = graphics.querySelector<HTMLInputElement>(`#${xLabel.htmlFor}`);
   if (x === null) throw new Error("activation point X input is missing");
+  equal(x.disabled, true, "coordinates cannot target the old polygon while import is unresolved");
+  await act(() => { x.value = "99"; x.dispatchEvent(new Event("input", { bubbles: true })); });
+  deepEqual(order, [], "the unresolved import fences geometry writes");
+  releaseRead();
+  await imported.promise;
+  await act(async () => { await setImmediate(); });
+  equal(x.disabled, false, "coordinates become editable once imported geometry is shown");
   await act(() => { x.value = "99"; x.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => {
     const saveButton = [...graphics.querySelectorAll("button")].find((button) => button.textContent === "Save");
     ok(saveButton !== undefined);
     saveButton.click();
   });
-  deepEqual(order, [], "the unresolved import fences geometry writes and save");
-  releaseRead();
   await act(async () => { await saved; });
-  deepEqual(order, ["import", "coordinate", "save"], "import, queued geometry edit, and save keep invocation order");
+  deepEqual(order, ["import", "coordinate", "save"], "import, geometry edit, and save keep invocation order");
   const finalActivation = s.doc.getSnapshot().vectorBases![1]!.points;
-  deepEqual(finalActivation[0], { x: 99, y: 13 }, "the queued coordinate applies to imported geometry instead of being overwritten by it");
+  deepEqual(finalActivation[0], { x: 99, y: 13 }, "the coordinate applies to imported geometry instead of being overwritten by it");
   deepEqual(s.host.bytesOf(path), s.doc.serialize(), "save writes the result after all queued geometry operations");
   handle.dispose();
   s.el.remove();

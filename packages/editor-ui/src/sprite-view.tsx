@@ -542,6 +542,8 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
   const [pendingBaseWorkCount, setPendingBaseWorkCount] = useState(0);
   const [pendingBaseStructureCount, setPendingBaseStructureCount] = useState(0);
   const [pendingBaseRemovalCount, setPendingBaseRemovalCount] = useState(0);
+  const [pendingBaseImportCount, setPendingBaseImportCount] = useState(0);
+  const pendingBaseImportCommands = useRef(0);
   const pendingBaseStructureCommands = useRef(0);
   const pendingBaseRemovalCommands = useRef(0);
   const pendingBaseCommands = useRef(0);
@@ -591,8 +593,16 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     if (bases[index] === undefined) delete observedBases.current[index];
     else observedBases.current[index] = bases[index]!;
   }
+  // Keep old-row events fenced until the acknowledged import is actually rendered.
+  useLayoutEffect(() => {
+    if (pendingBaseImportCount !== 2) return;
+    const current = doc.getSnapshot().vectorBases ?? [];
+    if (bases.length !== current.length || bases.some((base, index) => !sameBase(base, current[index]))) return;
+    pendingBaseImportCommands.current = 0;
+    setPendingBaseImportCount(0);
+  }, [pendingBaseImportCount, bases, doc]);
   const baseStructureDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseStructureCount > 0 || pendingBaseStructureCommands.current > 0;
-  const baseCoordinatesDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCount > 0 || pendingBaseRemovalCommands.current > 0;
+  const baseCoordinatesDisabled = disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCount > 0 || pendingBaseRemovalCommands.current > 0 || pendingBaseImportCount > 0 || pendingBaseImportCommands.current > 0;
   const baseDraft = useRef(copiedBases(bases));
   if (pendingBaseCommands.current === 0) baseDraft.current = copiedBases(bases);
   const selected = bases[selectedBase] ?? { points: [] };
@@ -810,7 +820,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     }
   };
   const setPoint = (pointIndex: number, axis: "x" | "y", rawValue: string, value: number): void => {
-    if (saveLockedRef.current || disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCommands.current > 0) return;
+    if (saveLockedRef.current || disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCommands.current > 0 || pendingBaseImportCommands.current > 0) return;
     const baseIndex = selectedBase;
     const key = pointDraftKey(baseIndex, pointIndex, axis);
     const sequence = setPointDraft(key, baseIndex, rawValue, !Number.isInteger(value));
@@ -864,7 +874,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     return draft.incomplete && focusedPoint.current === key ? undefined : draft.value;
   };
   const movePoint = (pointIndex: number, point: ActorPoint): void => {
-    if (disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCommands.current > 0) return;
+    if (disabled || snapshot.graphicsUnavailable !== null || pendingBaseRemovalCommands.current > 0 || pendingBaseImportCommands.current > 0) return;
     const baseIndex = selectedBase;
     submitBases((current) => {
       const next = copiedBases(current);
@@ -926,30 +936,42 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
     }
     const actorKind: "character" | "item" = kind.id === "character" ? "character" : "item";
     const projectId = snapshot.identity.projectId;
+    if (pendingBaseImportCommands.current > 0) return;
+    pendingBaseImportCommands.current += 1;
+    setPendingBaseImportCount(1);
     enqueueBaseWork(async () => {
-      const read = await fs.readProject(projectId, path);
-      if (!read.ok) {
-        setFeedback(`Could not import bases: ${read.error.message}`);
-        return;
-      }
-      const imported = spriteBasesFromFile(actorKind, read.value, path);
-      if (imported === null) {
-        setFeedback("Could not read the selected sprite's collision and activation bases.");
-        return;
-      }
-      if (imported.unavailable !== null || imported.bases === null || imported.bases.length !== 2) {
-        setFeedback("The selected sprite format does not store a collision and activation base pair.");
-        return;
-      }
-      const committed = copiedBases(doc.getSnapshot().vectorBases ?? []);
-      const next = copiedBases(imported.bases);
-      const changedBases = next.flatMap((base, index) => sameBase(base, committed[index]) ? [] : [index]);
-      for (const index of changedBases) pendingBases.current.set(index, next[index]!);
-      const success = await submit({ type: "set-sprite-bases", bases: next });
-      for (const index of changedBases) {
-        pendingBases.current.delete(index);
-        if (success && sameBase(doc.getSnapshot().vectorBases?.[index], next[index])) observedBases.current[index] = next[index]!;
-        else if (success && sameBase(doc.getSnapshot().vectorBases?.[index], committed[index])) observedBases.current[index] = committed[index]!;
+      try {
+        const read = await fs.readProject(projectId, path);
+        if (!read.ok) {
+          setFeedback(`Could not import bases: ${read.error.message}`);
+          return;
+        }
+        const imported = spriteBasesFromFile(actorKind, read.value, path);
+        if (imported === null) {
+          setFeedback("Could not read the selected sprite's collision and activation bases.");
+          return;
+        }
+        if (imported.unavailable !== null || imported.bases === null || imported.bases.length !== 2) {
+          setFeedback("The selected sprite format does not store a collision and activation base pair.");
+          return;
+        }
+        const committed = copiedBases(doc.getSnapshot().vectorBases ?? []);
+        const next = copiedBases(imported.bases);
+        const changedBases = next.flatMap((base, index) => sameBase(base, committed[index]) ? [] : [index]);
+        for (const index of changedBases) pendingBases.current.set(index, next[index]!);
+        const success = await submit({ type: "set-sprite-bases", bases: next });
+        for (const index of changedBases) {
+          pendingBases.current.delete(index);
+          if (success && sameBase(doc.getSnapshot().vectorBases?.[index], next[index])) {
+            observedBases.current[index] = next[index]!;
+            pointVersions.current[index] = (pointVersions.current[index] ?? 0) + 1;
+            for (const [key, draft] of pointDrafts.current) {
+              if (key.startsWith("point:") && draft.baseIndex === index) detachPointDraft(key);
+            }
+          } else if (success && sameBase(doc.getSnapshot().vectorBases?.[index], committed[index])) observedBases.current[index] = committed[index]!;
+        }
+      } finally {
+        setPendingBaseImportCount(2);
       }
     }, true);
   };
