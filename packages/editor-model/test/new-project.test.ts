@@ -130,7 +130,7 @@ test("the music and sound effects pack is selectable, installs its whole manifes
   deepEqual([...(music.excludes ?? [])], [], "it excludes nothing, so it combines with the Demo and the plain items");
   equal(music.label, "BASIC DEMO! music and sound effects");
   match(music.provenance, /^CC0-1\.0 and MIT, as recorded per file in the pack and copied to Notices\/starter-audio\.md\./);
-  match(music.provenance, /Some source terms were not recorded, so the dedication holds only to the extent the project holds rights/, "the unrecorded account terms are said before the pack is chosen");
+  match(music.provenance, /Some source terms were not recorded; the copied notice says which/, "the unrecorded account terms are said before the pack is chosen");
   doesNotMatch(music.provenance, /Draft content|placeholder|not for release/, "finished audio is not called a draft or a placeholder");
   const audio = diskPack(join(repoRoot, "content", "library", "starter-audio"));
   equal(audio.files.length, 28, "nine cues, eighteen effects and the notice");

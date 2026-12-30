@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- New Project no longer labels the CC0 BASIC DEMO artwork a placeholder just because its generation-tool details were not recorded. The notice still names what is unknown; real placeholder and uncleared content still gets a warning (#5497).
 - BASIC DEMO's menu is now Rowan's phone: messages, quests, party, items, equipment, save and load, and settings in one editable program, `Prg/game-menu.prg` (#4386; [phone menu](docs/design/basic-demo/phone-contract.md)). Projects already created from the Demo keep the stock menu.
 - In the program editor, the command palette now lists the Visual events actions once each under “Visual events: …”: add, move, remove, open in the code editor, choose a file, and move a placed command. The card actions work on the outlined card, the one the keyboard or pointer was last in, instead of a separate entry for every card (#3748; [TOOL-12](docs/spec/engine/rpgcode-tooling.md#tool-12-visual-events)).
 - A game can replace the menu with its own screens: add the `game_menu` package after `stock_menu` in the package list and write `Prg/game-menu.prg`. Saving from inside those screens and loading later returns to them (#5438; [project menu](docs/spec/engine/plugins-and-battle.md#e-80-project-menu)).

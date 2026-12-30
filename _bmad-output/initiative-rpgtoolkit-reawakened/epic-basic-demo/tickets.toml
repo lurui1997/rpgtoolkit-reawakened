@@ -879,3 +879,16 @@ after = []
 hitl = false
 risk = "high"
 references = ["https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5484", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/4581"]
+
+[[entry]]
+id = 68
+tracker_id = "#5497"
+type = "bug"
+title = "Correct BASIC DEMO artwork provenance and stale release warning"
+description = "Honor the owner's CC0 direction for supplied artwork without conflating unrecorded tool provider, account or terms with placeholder or non-release art. Keep BASIC DEMO available and preserve factual unknowns."
+verify = "Real opening pack remains available without a placeholder or not-for-release warning; actual placeholder and uncleared cases still warn. Provenance sources, generators, notices and derived outputs agree, and focused tests pass."
+covers = ["E1", "E4", "E6"]
+after = []
+hitl = false
+risk = "medium"
+references = ["media/basic-demo/README.md", "docs/design/basic-demo/release-manifest.md", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5497"]

@@ -52,7 +52,7 @@
       "id": "hero-mum-archive",
       "method": "imported",
       "tool": null,
-      "terms": "Copied unchanged from media/basic-demo. That folder records Jensen's corrected Hero and Mum directional sheets and an OpenAI image-generation study for Mum (OpenAI Terms of Use); generation details for the corrected sheets are not recorded there, so tool terms are not verified here.",
+      "terms": "Jensen confirmed the supplied Hero and Mum artwork is CC0 (media/basic-demo/README.md). The generating provider, account and applicable terms for the corrected sheets were not recorded. The separately documented Mum study used OpenAI image generation; that does not establish which tools produced the corrected sheets.",
       "inputs": [
         "media/basic-demo/Misc/characters/hero",
         "media/basic-demo/Misc/characters/mum",
@@ -2920,8 +2920,8 @@
     },
     {
       "path": "Notices/basic-demo-opening.md",
-      "bytes": 6081,
-      "sha256": "06d9d7bc0a951ad661a5f7d663d0b4b18054a467153faf9e38815aa0f07432cf",
+      "bytes": 6116,
+      "sha256": "c66bd20805e74a58d5a5da0f93736313ae5e090ae6c676f31bfb2f63cfcde692",
       "purpose": "Licence and provenance notice that travels with the game.",
       "source": "authored-programs"
     },
