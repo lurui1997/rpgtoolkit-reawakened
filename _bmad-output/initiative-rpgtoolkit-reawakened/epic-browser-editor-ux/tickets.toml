@@ -167,3 +167,42 @@ after = [1,2,3,4,5,6,7,8,9,10,11,12]
 hitl = false
 risk = "low"
 references = ["packages/editor-ui/src/character-authoring-view.tsx","packages/editor-ui/src/item-authoring-view.tsx","packages/editor-ui/src/enemy-authoring-view.tsx"]
+
+[[entry]]
+id = 14
+tracker_id = "#5498"
+type = "bug"
+title = "Give the recent-project dropdown indicator breathing room"
+description = "Inset the welcome screen's recent-project dropdown indicator without clipping its selected text or replacing native select behavior."
+verify = "Inspect the browser welcome screen at normal and narrow widths; use keyboard and screen reader and check forced colors."
+covers = ["UX-1"]
+after = []
+hitl = false
+risk = "low"
+references = ["packages/editor-ui/src/empty-explorer-view.tsx", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5498"]
+
+[[entry]]
+id = 15
+tracker_id = "#5499"
+type = "bug"
+title = "Use an accessible close icon for the Help side panel"
+description = "Replace the Help panel's visible Close help text with the existing close-icon pattern while preserving its registered command."
+verify = "Close Daily tip and tutorial by icon and keyboard, check the accessible name, focus indicator, Escape and focus return in the browser and shared desktop surface."
+covers = ["UX-1", "UX-10"]
+after = []
+hitl = false
+risk = "low"
+references = ["packages/editor-ui/src/first-board-tutorial.tsx", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5499"]
+
+[[entry]]
+id = 16
+tracker_id = "#5500"
+type = "story"
+title = "Review and set a coherent welcome Help navigation direction"
+description = "Review the purpose and hierarchy of the welcome Help actions and propose one coherent navigation pattern, preserving existing capabilities and the command registry."
+verify = "Present a direction for the no-project and project-open states, check browser and desktop narrow layouts, and account for keyboard access, focus return, the project action and contextual Help panel."
+covers = ["UX-1", "UX-10"]
+after = []
+hitl = true
+risk = "low"
+references = ["tools/browser/editor-web/main.tsx", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5500"]
