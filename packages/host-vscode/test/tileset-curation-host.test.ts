@@ -489,7 +489,7 @@ test("rapid placement nudges apply in order against the current VS Code document
   }
 });
 
-for (const timing of ["after notification", "before notification", "during save"] as const) test(`native save warns when a placement nudge finishes ${timing}`, async () => {
+for (const timing of ["after notification", "before notification", "during save", "without save participants"] as const) test(`native save warns when a placement nudge finishes ${timing}`, async () => {
   const { host, workspace, context, gamePort } = fixture();
   const provider = createNativeTerrainTextEditorProvider(
     context, () => "", () => workspace.history,
@@ -520,13 +520,13 @@ for (const timing of ["after notification", "before notification", "during save"
     if (timing === "during save") for (const listener of fake.state.willSaveListeners) listener({ document });
     const nudge = panel.receive({ type: "nudge-placement", instanceId: "lamp", dx: 1, dy: 0 });
     await started.promise;
-    if (timing !== "during save") for (const listener of fake.state.willSaveListeners) listener({ document });
+    if (timing !== "during save" && timing !== "without save participants") for (const listener of fake.state.willSaveListeners) listener({ document });
     const saved = await host.fs.writeProject(projectId, "Boards/A.tkrscn", new TextEncoder().encode(text));
     ok(saved.ok);
     dirty = false;
     if (timing !== "after notification") { release.resolve(); await nudge; }
     for (const listener of fake.state.saveListeners) listener(document);
-    match(fake.state.warnings[0] ?? "", /saved while scene edits were pending.*Save again/);
+    match(fake.state.warnings[0] ?? "", /saved with pending or unsaved edits.*Save again/);
     release.resolve();
     await nudge;
     const savedFile = await host.fs.readProject(projectId, "Boards/A.tkrscn");

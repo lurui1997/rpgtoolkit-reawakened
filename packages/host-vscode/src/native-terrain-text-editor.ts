@@ -126,8 +126,8 @@ export function createNativeTerrainTextEditorProvider(
     const saving = savingScenes.get(key);
     savingScenes.delete(key);
     if (saving?.pending || (saving !== undefined && saving.generation !== (sceneEditGenerations.get(key) ?? 0))
-      || (pendingSceneEdits.get(key) ?? 0) > 0) {
-      void vscode.window.showWarningMessage("The scene was saved while scene edits were pending. Save again after they finish to include them.");
+      || (pendingSceneEdits.get(key) ?? 0) > 0 || (document.isDirty && sceneEditGenerations.has(key))) {
+      void vscode.window.showWarningMessage("The scene was saved with pending or unsaved edits. Save again after edits finish to include them.");
     }
     const result = await buildSavedRevision(document);
     if (result !== null) for (const target of panels.get(document.uri.toString()) ?? []) sendStatus(target, result);
