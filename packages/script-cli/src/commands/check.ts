@@ -15,6 +15,7 @@ import {
 import { collectSourceFiles, readProjectConfig } from "../files.ts";
 import { readLintProject } from "../lint-project.ts";
 import { join } from "node:path";
+import { statSync } from "node:fs";
 import { emptySummary, makeResult, stableStringify, usageDiagnostic, type ResultDiagnostic, type ScriptResult } from "../result.ts";
 
 const plugins: ResolvedPlugin[] = FIRST_PARTY_PLUGINS.map((definition) => ({ definition }));
@@ -30,7 +31,7 @@ function withFile(diagnostic: Diagnostic, file: string): ResultDiagnostic {
   return { ...diagnostic, file };
 }
 
-export function runCheck(paths: readonly string[], json: boolean, dialect?: "tk3" | "tk2", projectPath?: string): CheckResult {
+export function runCheck(paths: readonly string[], json: boolean, dialect?: "tk3" | "tk2", projectPath?: string, startupPaths: readonly string[] = []): CheckResult {
   const project = projectPath === undefined ? undefined : readLintProject(projectPath);
   if (project?.ok === false) {
     const result = makeResult("check", 2, [usageDiagnostic(project.path, project.message)], { ...emptySummary, diagnostics: { ...emptySummary.diagnostics, error: 1 } }, {});
@@ -90,6 +91,22 @@ export function runCheck(paths: readonly string[], json: boolean, dialect?: "tk3
   }
   const lintConfig = configResult.config;
 
+  const startupSources: { name: string; source: string }[] = [];
+  for (const path of startupPaths) {
+    try {
+      if (!statSync(path).isFile()) throw new Error("not a file");
+      const [source] = collectSourceFiles([path]);
+      if (source === undefined || analyse(source.source, { file: path, dialect: "tk3" }).diagnostics.length > 0) {
+        throw new Error("not a valid startup program");
+      }
+      startupSources.push({ name: `<startup:${startupSources.length}>`, source: source.source });
+    } catch (error) {
+      const message = `cannot read startup ${path}: ${error instanceof Error ? error.message : String(error)}`;
+      const result = makeResult("check", 2, [usageDiagnostic(path, message)], { ...emptySummary, diagnostics: { ...emptySummary.diagnostics, error: 1 } }, {});
+      const human = `tkr script check: ${message}\n`;
+      return { result, text: json ? stableStringify(result) : human, human };
+    }
+  }
   const sources = collectSourceFiles(paths);
   files = sources.length;
 
@@ -116,14 +133,25 @@ export function runCheck(paths: readonly string[], json: boolean, dialect?: "tk3
   if (compilable.length > 0) {
     // The stated dialect compiles the program; without one, the dialect-dependent rules are unassessed (TOOL-3 assessment).
     const index = buildIndex(
-      compilable.map((file) => ({ name: file.name, ref: { kind: "inline", text: file.source, ir: "1", ...(dialect === undefined ? {} : { dialect }) } })),
-      {},
+      [
+        ...compilable.map((file) => ({ name: file.name, ref: { kind: "inline" as const, text: file.source, ir: "1", ...(dialect === undefined ? {} : { dialect }) } })),
+        ...startupSources.map((file) => ({ name: file.name, ref: { kind: "inline" as const, text: file.source, ir: "1", dialect: "tk3" as const } })),
+      ],
+      { startups: startupSources.map((file) => ({ program: file.name, package: file.name })) },
     );
+    const invalidStartup = index.programs.find((program) => program.startup.length > 0 && program.diagnostics.length > 0);
+    if (invalidStartup !== undefined) {
+      const message = `invalid startup program: ${invalidStartup.diagnostics[0]!.message}`;
+      const result = makeResult("check", 2, [usageDiagnostic(invalidStartup.name, message)], { ...emptySummary, diagnostics: { ...emptySummary.diagnostics, error: 1 } }, {});
+      const human = `tkr script check: ${message}\n`;
+      return { result, text: json ? stableStringify(result) : human, human };
+    }
     const lintResult = lint(index, {
       plugins,
       config: lintConfig,
       sources: Object.fromEntries(compilable.map((file) => [file.name, file.source])),
       resolveIncludes: false,
+      contextOnlyStartups: true,
       ...(dialect === undefined ? {} : { dialect }),
     });
     lintSummary = { disabledRules: lintResult.summary.disabledRules, ignoredRanges: lintResult.summary.ignoredRanges, unassessed: lintResult.summary.unassessed };

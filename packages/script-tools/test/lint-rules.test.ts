@@ -222,6 +222,31 @@ test("a selected package's startup exports are entry points and absent packages 
   deepEqual(findings.map((item) => item.range.start.line), [2]);
 });
 
+test("only global startup lambdas can resolve calls in a selected package", () => {
+  const main = { ...newProjectMainFile(), startupPrg: "start.prg", initBoard: "", menuPlugin: "", fightPlugin: "", packagePlugins: ["fixture"] };
+  const source = utf8Encode("special()\nlocalOnly()\nmissing()\n");
+  const loader = { root: PACKAGE_ROOT, index: createAssetIndex(["Prg/start.prg"]), dialect: "tk3" as const, read: () => source };
+  const resolved: ResolvedPlugin = {
+    definition: { id: "fixture", version: "1", commands: [] },
+    package: { name: "fixture", version: "1", namespace: "fixture", requests: [] },
+    startup: { kind: "inline", text: "special = () => 1\nlocal(localOnly) = () => 1\n", ir: "1", dialect: "tk3" },
+  };
+  const selected = indexLintProject(main, loader, [resolved], true);
+  const findings = lint(selected.document, { plugins }).diagnostics.filter((item) => item.rule === "lint/unknown-command");
+  deepEqual(findings.map((item) => item.message.match(/`([^`]+)`/)?.[1]), ["localOnly", "missing"]);
+  const missing = indexLintProject(main, loader, [], true);
+  equal(lint(missing.document, { plugins }).diagnostics.filter((item) => item.rule === "lint/unknown-command").length, 3);
+});
+
+test("startup autoLocal does not make implicit lambda assignments global", () => {
+  const document = buildIndex([
+    { name: "game.prg", ref: { kind: "inline", text: "implicit()\nexported()\n", ir: "1" } },
+    { name: "startup.prg", ref: { kind: "inline", text: "autoLocal(1)\nimplicit = () => 1\nglobal(exported) = () => 1\n", ir: "1" } },
+  ], { startups: [{ program: "startup.prg", package: "fixture" }] });
+  const result = lint(document, { plugins });
+  deepEqual(result.diagnostics.filter((item, index) => item.rule === "lint/unknown-command" && result.programs[index] === "game.prg").map((item) => item.message.match(/`([^`]+)`/)?.[1]), ["implicit"]);
+});
+
 test("in a closed project a function with no static use is a hint; a call, read, string or entry point is a use", () => {
   const project = { closed: true as const, entryPoints: ["onload"] };
   const text = 'function spare() { return 1 }\nfunction called() { return 1 }\nfunction held() { return 1 }\nfunction named() { return 1 }\nfunction onLoad() { return 1 }\ncalled()\nh = held\non("tick", "named")\n';

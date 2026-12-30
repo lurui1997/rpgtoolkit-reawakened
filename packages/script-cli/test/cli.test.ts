@@ -42,6 +42,39 @@ void test("check reports no findings for a clean file", () => {
   ok(text.includes("\"status\": \"ok\""));
 });
 
+void test("explicit startup context resolves BASIC DEMO battle globals without hiding unknown calls", () => {
+  const root = join(here, "../../..");
+  const demo = join(root, "content/basic-demo/opening/files");
+  const startup = join(root, "stock/stock_battle/startup.prg");
+  const unknown = (result: ScriptResult) => result.diagnostics.filter((item) => item.code === "lint/unknown-command");
+  const without = runCheck([demo], true).result;
+  ok(unknown(without).filter((item) => item.message.includes("`special`")).length >= 2);
+  const withStartup = runCheck([demo], true, undefined, undefined, [startup]).result;
+  deepEqual(unknown(withStartup).filter((item) => item.message.includes("`special`")), []);
+
+  const dir = mkdtempSync(join(tmpdir(), "tkr-startup-check-"));
+  try {
+    const game = join(dir, "game.prg");
+    writeFileSync(game, "special({ amount: 1 })\nspeical()\n");
+    const checked = runCheck([game], true, undefined, undefined, [startup]).result;
+    deepEqual(unknown(checked).map((item) => item.message.includes("`speical`")), [true]);
+    equal(runCheck([game], true, undefined, undefined, [join(dir, "missing.prg")]).result.exitCode, 2);
+    const invalid = join(dir, "invalid.prg");
+    writeFileSync(invalid, "x = )");
+    equal(runCheck([game], true, undefined, undefined, [invalid]).result.exitCode, 2);
+    const args = parseArgs(["node", "tkr", "script", "check", "--startup", startup, game]);
+    ok(args.ok);
+    deepEqual(args.args.startups, [startup]);
+    equal(parseArgs(["node", "tkr", "script", "check", "--project", "game.gam", "--startup", startup]).ok, false);
+    const cli = spawnSync(process.execPath, [fileURLToPath(new URL("../dist/cli.js", import.meta.url)), "script", "check", "--startup", startup, game, "--json"], { encoding: "utf8" });
+    equal(cli.status, 1, cli.stderr);
+    const cliResult = JSON.parse(cli.stdout) as ScriptResult;
+    deepEqual(unknown(cliResult).map((item) => item.message.includes("`speical`")), [true]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("check reports a parser diagnostic for a broken file", () => {
   const { result } = runCheck([fixture("check", "bad.prg")], true);
   assertEnvelope(result);
