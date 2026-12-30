@@ -62,7 +62,7 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expectPixel(canvas(first), expect, 5, 7, displayPixel(original, 5, 7));
-  await expectTabState(page, expect, host.artPath, false);
+  await expectTabState(page, expect, host.artPath, false, 2);
 
   await beginStroke(page, canvas(first), 4, 7, 8, 7);
   await page.mouse.up();
@@ -105,20 +105,20 @@ export async function runVscodeArtProof(page: Page, expect: Expect, host: Native
   await setBrush(first, "#31c098");
   await beginStroke(page, canvas(first), 14, 15, 14, 15);
   await page.keyboard.press("ControlOrMeta+s");
-  await expectTabState(page, expect, host.artPath, false);
+  await expectTabState(page, expect, host.artPath, false, 2);
   expect(await host.readBacking(host.artPath)).toEqual(saved);
   await expectPixel(canvas(first), expect, 14, 15, green);
   const mirror = views.find((view) => view !== first)!;
   await expectPixel(canvas(mirror), expect, 14, 15, displayPixel(original, 14, 15));
   await page.mouse.up();
   await expectPixel(canvas(mirror), expect, 14, 15, green);
-  await expectTabState(page, expect, host.artPath, true);
+  await expectTabState(page, expect, host.artPath, true, 2);
   saved = changed(saved, [{ x: 14, y: 15, rgba: green }]);
   await first.getByRole("button", { name: "Save", exact: true }).click();
-  await expectTabState(page, expect, host.artPath, false);
+  await expectTabState(page, expect, host.artPath, false, 2);
   expect(await host.readBacking(host.artPath)).toEqual(saved);
   expect(await host.readBacking(host.otherArtPath)).toEqual(otherOriginal);
-  await proveTileEffects(page, expect, first, host.artPath, () => host.readBacking(host.artPath));
+  await proveTileEffects(page, expect, first, host.artPath, () => host.readBacking(host.artPath), 2);
   await actions.closeEditor();
   await artFrames(page, expect, 1);
   await activateArtTab(page, expect, host.artPath);
@@ -260,7 +260,7 @@ async function expectPixel(target: Locator, expect: Expect, x: number, y: number
   }, { x, y, logicalWidth })).toEqual(rgba);
 }
 
-async function proveTileEffects(page: Page, expect: Expect, frame: Frame, path: string, read: () => Promise<Uint8Array>): Promise<void> {
+async function proveTileEffects(page: Page, expect: Expect, frame: Frame, path: string, read: () => Promise<Uint8Array>, groups = 1): Promise<void> {
   const original = await read();
   const stage = canvas(frame);
   const marker: Rgba = [255, 0, 255, 255];
@@ -282,7 +282,7 @@ async function proveTileEffects(page: Page, expect: Expect, frame: Frame, path: 
   await open();
   const save = frame.getByRole("button", { name: "Save", exact: true });
   await save.click();
-  await expectTabState(page, expect, path, false);
+  await expectTabState(page, expect, path, false, groups);
   await expect.poll(read).toEqual(changed(original, [{ x: 2, y: 4, rgba: marker }]));
   await expect(result).toBeVisible();
   await kind.press("Escape");
@@ -299,7 +299,7 @@ async function proveTileEffects(page: Page, expect: Expect, frame: Frame, path: 
   await page.keyboard.press("ControlOrMeta+z");
   await expectPixel(stage, expect, 2, 4, displayPixel(original, 2, 4));
   await save.click();
-  await expectTabState(page, expect, path, false);
+  await expectTabState(page, expect, path, false, groups);
   await expect.poll(read).toEqual(original);
 }
 
@@ -387,7 +387,7 @@ export async function runVscodeSheetProof(page: Page, expect: Expect, workbenchU
   if (!bitmap.ok) throw new Error(bitmap.error.message);
   expect(bitmap.value.width).toBe(3);
   // The model is clean even if the workbench retains a stale dirty Undo entry (#3899).
-  await expect(frame.getByRole("status", { name: "Document edit state" })).toHaveText("Document changes saved");
+  await expect(frame.getByRole("status", { name: "Document edit state" })).toHaveText("");
   const tab = page.getByRole("tab").filter({ hasText: tilesetPath.split("/").at(-1)! });
   await tab.click({ button: "middle" });
   const discardNoOp = page.locator(".monaco-dialog-box").getByRole("button", { name: "Don't Save", exact: true });

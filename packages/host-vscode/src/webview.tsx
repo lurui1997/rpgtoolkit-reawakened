@@ -69,7 +69,10 @@ window.addEventListener("message", async (event: MessageEvent<ViewMessage>) => {
     announcement.setAttribute("role", "status");
     announcement.setAttribute("aria-label", "Document edit state");
     document.body.append(announcement);
-    const announce = (): void => { announcement.textContent = remote.getSnapshot().dirty ? "Document has unsaved changes" : "Document changes saved"; };
+    const announce = (): void => {
+      const text = remote.getSnapshot().dirty ? "Document has unsaved changes" : "";
+      if (announcement.textContent !== text) announcement.textContent = text;
+    };
     announce();
     const unsubscribe = remote.subscribe(announce);
     stopSaveAnnouncement = () => { unsubscribe(); announcement.remove(); };

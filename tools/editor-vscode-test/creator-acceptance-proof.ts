@@ -262,7 +262,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await titleField.fill(WIZARD_GAME_NAME);
   await titleField.blur();
   await expect(titleField).toHaveValue(WIZARD_GAME_NAME);
-  await expectVscodeTabState(page, expect, MAIN, false);
+  await expectVscodeTabState(page, expect, projectPath(MAIN), false);
   expect(await host.readBacking(projectPath(MAIN)), "restoring the title left the bytes untouched").toEqual(mainBefore);
   // The wizard authored the startup references; assert them before changing the one setting this lane authors (the title).
   await expect(settings.getByLabel("Initial board", { exact: true })).toHaveValue("start.brd");
@@ -270,9 +270,9 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(settings.getByLabel("Start program", { exact: true })).toHaveValue("start.prg");
   await titleField.fill(GAME_TITLE);
   await titleField.blur();
-  await expectVscodeTabState(page, expect, MAIN, true);
+  await expectVscodeTabState(page, expect, projectPath(MAIN), true);
   await settings.getByRole("button", { name: "Save", exact: true }).click();
-  await expectVscodeTabState(page, expect, MAIN, false);
+  await expectVscodeTabState(page, expect, projectPath(MAIN), false);
   await expect.poll(async () => (await decodeMain()).gameTitle).toBe(GAME_TITLE);
   await expect.poll(async () => (await decodeMain()).initChar).toBe("start.tem");
   expect(await host.readBacking(projectPath(MAIN))).not.toEqual(mainBefore);
@@ -283,7 +283,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await openPath(BOARD);
   await showBoardInspector();
   let boardEditor = await activeFrame(".tkr-board");
-  await expectVscodeTabState(page, expect, BOARD, false);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), false);
   const boardBefore = await decodeBoard();
   const shape = { sizeX: boardBefore.sizeX, sizeY: boardBefore.sizeY, coordType: boardBefore.coordType };
   const canvas = boardEditor.locator("canvas.tkr-board-canvas");
@@ -312,9 +312,9 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(tileField).toHaveValue("village.tst1");
   await page.keyboard.press("Enter");
   await expect(boardEditor.getByRole("button", { name: "Column 5, row 4: village.tst1", exact: true })).toBeVisible();
-  await expectVscodeTabState(page, expect, BOARD, true);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), true);
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expectVscodeTabState(page, expect, BOARD, false);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), false);
   await expect.poll(async () => (await decodeBoard()).tileMatrix.filter((index) => index !== 0).length).toBeGreaterThanOrEqual(2);
   const stamped = await decodeBoard();
   expect(stamped.tileMatrix.filter((index) => index !== 0).map((index) => stamped.lut[index]).sort()).toEqual(["village.tst1", "village.tst2"]);
@@ -333,15 +333,15 @@ export async function runVscodeCreatorAcceptanceProof(
   await page.keyboard.press("Tab");
   const startMarker = properties.getByRole("status").filter({ hasText: "Player start marker: column 2, row 2, layer 1" });
   await expect(startMarker).toBeVisible();
-  await expectVscodeTabState(page, expect, BOARD, true);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await properties.getByLabel("North link", { exact: true }).fill("north.prg");
   await expect(properties.getByLabel("North link", { exact: true })).toHaveValue("north.prg");
   await page.keyboard.press("Tab");
-  await expectVscodeTabState(page, expect, BOARD, true);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expectVscodeTabState(page, expect, BOARD, false);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), false);
   const startPoint = tileBasePoint(shape, { x: 1, y: 1 });
   await expect.poll(async () => (await decodeBoard()).properties.start).toEqual({ ...startPoint, layer: 1 });
   expect((await decodeBoard()).links.north).toBe("north.prg");
@@ -361,7 +361,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(inspector.getByLabel("Stored slot", { exact: true })).toHaveValue("0");
   await inspector.getByLabel("Item definition", { exact: true }).fill("charm.itm");
   await inspector.getByLabel("Item definition", { exact: true }).press("Tab");
-  await expectVscodeTabState(page, expect, BOARD, true);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await decodeBoard()).sprites.some((sprite) => sprite.itemFile === "charm.itm")).toBe(true);
@@ -372,7 +372,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(inspector.getByLabel("Stored slot", { exact: true })).toHaveValue("0");
   await inspector.getByLabel("Image file", { exact: true }).fill("a.gif");
   await inspector.getByLabel("Image file", { exact: true }).press("Tab");
-  await expectVscodeTabState(page, expect, BOARD, true);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), true);
   await expect(canvas).toHaveAttribute("aria-busy", "false");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await decodeBoard()).images.some((image) => image.file === "a.gif")).toBe(true);
@@ -396,7 +396,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await bitmapEditor.getByRole("button", { name: /^Column 2, row 1:/ }).click();
   await expect(bitmapEditor.getByRole("button", { name: "Column 2, row 1: village.tst2", exact: true })).toBeVisible();
   await bitmapEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expectVscodeTabState(page, expect, TILE_BITMAP, false);
+  await expectVscodeTabState(page, expect, projectPath(TILE_BITMAP), false);
   const savedBitmap = await host.readBacking(projectPath(TILE_BITMAP));
   const decodedBitmap = readTileBitmap(new BinaryReader(savedBitmap, TILE_BITMAP));
   if (!decodedBitmap.ok) throw new Error(decodedBitmap.error.message);
@@ -424,7 +424,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await expect(boardEditor.getByText(/Stamp: acceptance-stamp\.tbm/)).toBeVisible();
   await bitmapCell.press("Space");
   await boardEditor.getByRole("button", { name: "Save", exact: true }).click();
-  await expectVscodeTabState(page, expect, BOARD, false);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), false);
   const bitmapStampedBoard = await decodeBoard();
   const startCellIndex = bitmapStampedBoard.sizeX + 1;
   expect(bitmapStampedBoard.lut[bitmapStampedBoard.tileMatrix[startCellIndex]!]).toBe("village.tst1");
@@ -617,7 +617,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await openPath(BOARD);
   await showBoardInspector();
   boardEditor = await activeFrame(".tkr-board");
-  await expectVscodeTabState(page, expect, BOARD, false);
+  await expectVscodeTabState(page, expect, projectPath(BOARD), false);
   const reopenedProperties = host.inspector().locator(".tkr-board-properties");
   await reopenedProperties.locator("summary").first().click();
   await expect(reopenedProperties.getByLabel("North link", { exact: true })).toHaveValue("north.prg");
@@ -680,7 +680,7 @@ export async function runVscodeCreatorAcceptanceProof(
   await packageGuardTitle.fill(GAME_TITLE);
   await packageGuardTitle.blur();
   await expect(packageGuardTitle).toHaveValue(GAME_TITLE);
-  await expectVscodeTabState(page, expect, MAIN, false);
+  await expectVscodeTabState(page, expect, projectPath(MAIN), false);
   expect(await host.readBacking(projectPath(MAIN))).toEqual(beforeGuard);
 
   await openPackageCommand();
