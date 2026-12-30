@@ -77,6 +77,39 @@ test("check: a warning with an autofix is a schema-valid diagnostic and does not
   strictEqual(warning.severity, "warning");
 });
 
+function unexpectedDemoErrors<T extends { readonly file: string; readonly severity: string; readonly rule?: string | undefined; readonly message: string }>(
+  diagnostics: readonly T[],
+): T[] {
+  const knownErrors = new Set([
+    "content/basic-demo/opening/files/Prg/darren-ai.prg",
+    "content/basic-demo/opening/files/Prg/special-thunderstorm.prg",
+  ]);
+  return diagnostics.filter((item) => item.severity === "error" && !(
+    item.rule === "lint/unknown-command" &&
+    item.message === "`special` is not a script function, class, label or registered command" &&
+    knownErrors.delete(item.file)
+  ));
+}
+
+test("BASIC DEMO exceptions allow at most one exact error per known file", () => {
+  const error = {
+    severity: "error",
+    file: "content/basic-demo/opening/files/Prg/darren-ai.prg",
+    rule: "lint/unknown-command",
+    message: "`special` is not a script function, class, label or registered command",
+  };
+  const otherFile = { ...error, file: "content/basic-demo/opening/files/Prg/special-thunderstorm.prg" };
+  deepEqual(unexpectedDemoErrors([]), []);
+  deepEqual(unexpectedDemoErrors([error, otherFile]), []);
+  deepEqual(unexpectedDemoErrors([error, error]), [error]);
+  deepEqual(unexpectedDemoErrors([otherFile, otherFile]), [otherFile]);
+  for (const unrelated of [
+    { ...error, file: "other.prg" },
+    { ...error, rule: "lint/other" },
+    { ...error, message: "different error" },
+  ]) deepEqual(unexpectedDemoErrors([unrelated]), [unrelated]);
+});
+
 test("check: the bundled BASIC DEMO programs have no warnings", () => {
   const repo = join(here, "..", "..", "..");
   const demo = join(repo, "content", "basic-demo");
@@ -87,15 +120,8 @@ test("check: the bundled BASIC DEMO programs have no warnings", () => {
   ok(count > 0);
   strictEqual(result.summary.files, count);
   deepEqual(result.diagnostics.filter((item) => item.severity === "warning"), []);
-  // These existing battle-context errors are tracked in #5454; any other error can hide lint findings.
-  const knownErrors = [
-    "content/basic-demo/opening/files/Prg/darren-ai.prg",
-    "content/basic-demo/opening/files/Prg/special-thunderstorm.prg",
-  ];
-  deepEqual(result.diagnostics.filter((item) => item.severity === "error" && !(
-    knownErrors.includes(item.file) && item.rule === "lint/unknown-command" &&
-    item.message === "`special` is not a script function, class, label or registered command"
-  )), []);
+  // Context-free checks still report the battle-context errors tracked in #5454.
+  deepEqual(unexpectedDemoErrors(result.diagnostics), []);
 });
 
 test("check: a program that uses `this` is content, never an internal error", () => {
