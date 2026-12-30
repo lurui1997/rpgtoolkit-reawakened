@@ -84,6 +84,40 @@ test("a failed staging write leaves the entire previous pack intact", () => {
   equal(readFileSync(join(base, stage, "generated", "pack.json"), "utf8"), "new manifest");
 });
  
+test("a replaced staging file is never truncated", () => {
+  const base = temp("tkr-stage-replace-");
+  const target = join(base, "pack");
+  const artist = join(base, "artist");
+  mkdirSync(target);
+  mkdirSync(artist);
+  writeFileSync(join(target, "pack.json"), "old pack");
+  writeFileSync(join(artist, "pack.json"), "artist data");
+  const script = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const write = fs.writeFileSync;
+    let swapped = false;
+    fs.writeFileSync = (file, ...args) => {
+      if (!swapped && String(file).endsWith("/generated/pack.json")) {
+        swapped = true;
+        fs.renameSync(file.slice(0, -"/pack.json".length), file.slice(0, -"/generated/pack.json".length) + "/displaced");
+        fs.renameSync(${JSON.stringify(artist)}, file.slice(0, -"/pack.json".length));
+      }
+      return write(file, ...args);
+    };
+    syncBuiltinESMExports();
+    const { replacePack } = await import(${JSON.stringify(new URL("../basic-demo-opening/author.mjs", import.meta.url).href)});
+    replacePack(${JSON.stringify(target)}, new Map([["pack.json", "new pack"]]));
+  `;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  equal(run.status, 1, run.stderr);
+  ok(run.stderr.includes("EEXIST"), run.stderr);
+  const stage = readdirSync(base).find((name) => name.startsWith(".opening-stage-"));
+  ok(stage);
+  equal(readFileSync(join(base, stage, "generated", "pack.json"), "utf8"), "artist data");
+  equal(readFileSync(join(target, "pack.json"), "utf8"), "old pack");
+});
+ 
 test("a failed swap restores the entire previous pack", () => {
   const target = temp("tkr-pack-swap-");
   mkdirSync(join(target, "files"));
@@ -300,6 +334,18 @@ test("the author CLI uses the catalog lock through a symlinked parent", () => {
   ok(run.stderr.includes("already running"), run.stderr);
   equal(readFileSync(join(target, "pack.json"), "utf8"), "old manifest");
   equal(readFileSync(lock, "utf8"), "other process");
+});
+ 
+test("an outside destination also uses the shared catalog lock", () => {
+  const { root, lock, author } = authorCliFixture();
+  const target = join(root, "outside", "opening");
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(target, "pack.json"), "outside pack");
+  writeFileSync(lock, "other process");
+  const run = spawnSync(process.execPath, [author], { env: { ...process.env, TKR_CONTENT_PACK_DIR: target }, encoding: "utf8" });
+  equal(run.status, 1, run.stderr);
+  ok(run.stderr.includes("already running"), run.stderr);
+  equal(readFileSync(join(target, "pack.json"), "utf8"), "outside pack");
 });
  
 // The real CLI must build its pack to exercise the alias change between path resolution and publication.

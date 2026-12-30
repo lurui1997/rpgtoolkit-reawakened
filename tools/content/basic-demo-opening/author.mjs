@@ -10,7 +10,7 @@
 // retain `generated` there too. Inspect and remove these directories manually once their contents are no longer needed.
 
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBattleAndCastData } from "./battle-data.mjs";
 import { createLibraryReader } from "./compose.mjs";
@@ -462,7 +462,7 @@ function replacePackLocked(directory, tree) {
     for (const [path, bytes] of tree) {
       const file = assertNoSymlinkComponents(generated, path);
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, bytes);
+      writeFileSync(file, bytes, { flag: "wx" });
     }
     const hadPack = before !== null;
     if (hadPack) renameSync(directory, backup);
@@ -529,11 +529,7 @@ function main(argv) {
   let existing = parent;
   while (!existsSync(existing)) existing = dirname(existing);
   const resolvedDirectory = join(resolve(realpathSync(existing), relative(existing, parent)), basename(PACK_DIRECTORY));
-  const contentPath = relative(realpathSync(join(repoRoot, "content")), resolvedDirectory);
-  const lockPath = contentPath !== "" && contentPath !== ".." && !contentPath.startsWith(`..${sep}`) && !isAbsolute(contentPath)
-    ? join(repoRoot, "content", "catalog.json.generate.lock")
-    : null;
-  replacePack(resolvedDirectory, tree, lockPath);
+  replacePack(resolvedDirectory, tree, join(repoRoot, "content", "catalog.json.generate.lock"));
   console.log(`content:opening wrote ${tree.size} files to ${relative(repoRoot, resolvedDirectory)}`);
   return 0;
 }
