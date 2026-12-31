@@ -371,7 +371,7 @@ export function SpriteView({ doc, fs, capabilities, onEdited, pendingEdits, pick
   };
   const clearPointDraftsForBase = (baseIndex: number): void => {
     for (const [key, draft] of pointDrafts.current) {
-      if (draft.baseIndex === baseIndex) {
+      if (key.startsWith("point:") && draft.baseIndex === baseIndex) {
         pointDrafts.current.delete(key);
         appearanceDraftFailures.current.delete(key);
       }

@@ -195,6 +195,9 @@ test("eight people and six creatures, each with provenance that does not claim m
   deepEqual(manifest.assets.filter((asset) => asset.kind === "creature").map((asset) => asset.id), ["slime", "bat", "beetle", "wolf", "wisp", "golem"]);
   const licences = new Map(manifest.licences.map((licence) => [licence.id, licence]));
   const sources = new Map(manifest.sources.map((source) => [source.id, source]));
+  equal(licences.get("supplied-art-unrecorded")?.spdx, "CC0-1.0", "the owner confirmed the supplied artwork is CC0");
+  equal(licences.get("ai-generated-output")?.spdx, "CC0-1.0", "the project dedicates its generated art under CC0");
+  equal(sources.get("supplied-hero-mum")?.provenanceComplete, false, "the tool details remain unrecorded");
   for (const file of manifest.files) ok(sources.has(file.source), `${file.path} names an unknown source ${file.source}`);
   for (const source of manifest.sources) {
     const licence = licences.get(source.licence);
@@ -208,9 +211,16 @@ test("eight people and six creatures, each with provenance that does not claim m
       equal(asset.source.battle, asset.id === "hero" ? "selected-hero-battle" : "selected-mum-battle");
     }
   }
-  const incomplete = manifest.sources.filter((source) => !source.provenanceComplete).map((source) => source.id).sort();
-  deepEqual(manifest.releaseStatus.blockers.slice().sort(), incomplete, "the release blockers are exactly the sources with incomplete provenance");
-  equal(manifest.releaseStatus.state, incomplete.length === 0 ? "cleared" : "provisional");
+  const incomplete = manifest.sources.filter((source) => !source.provenanceComplete).map((source) => source.id);
+  ok(incomplete.includes("supplied-hero-mum"), "missing tool details remain recorded");
+  deepEqual(manifest.releaseStatus.blockers, ["visual-review", "selected-world-art", "selected-battle-actions"], "family visual review and selected world/battle reviews remain distinct");
+  for (const id of ["selected-world-art", "selected-battle-actions"]) {
+    equal(sources.get(id)?.provenanceComplete, false, `${id} still needs its separate review`);
+  }
+  for (const id of ["supplied-hero-mum", "derived-hero-mum-battle", "selected-mum-battle", "selected-hero-battle"]) {
+    ok(!manifest.releaseStatus.blockers.includes(id), `${id} is not blocked by unrecorded Hero/Mum tool details`);
+  }
+  equal(manifest.releaseStatus.state, "provisional");
   // Every source that lists an input from the archive points at a file that exists there.
   for (const source of manifest.sources) {
     for (const input of source.inputs.filter((name) => name.startsWith("reference/") || name.startsWith("Bitmap/") && !name.includes("<"))) {

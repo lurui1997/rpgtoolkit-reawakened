@@ -550,3 +550,16 @@ after = []
 hitl = false
 risk = "low"
 references = ["docs/editor-features.md#reawakened-rules-for-the-new-project-wizard-story-1110", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5420"]
+
+[[entry]]
+id = 46
+tracker_id = "#5491"
+type = "bug"
+title = "Revert can silently erase a newer clip field draft"
+description = "Preserve text entered in a field after the author starts Revert while its file read is pending."
+verify = "Hold the Revert read open, type a new invalid clip delay, release the read, and assert the newer text remains visible and unsaved. Cover cancellation and ordinary confirmed Revert."
+covers = ["CAP-15", "CAP-18"]
+after = [3]
+hitl = false
+risk = "high"
+references = ["docs/adr/0022-shared-editor-authoring-contracts.md", "https://github.com/tk-reawakened/rpgtoolkit-reawakened/issues/5491"]

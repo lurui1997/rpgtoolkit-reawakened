@@ -2,7 +2,7 @@ import { useSaveState } from "./save-state.ts";
 import { createEditTracker, type NativeClipCommand, type NativeClipSnapshot, type PendingEdits } from "@tk-reawakened/editor-model";
 import type { Capability, DocumentEdited } from "@tk-reawakened/platform-services";
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ViewDocument } from "./mount.ts";
 import { useDocumentSnapshot } from "./use-document.ts";
 import { CommandAction } from "./command-action.tsx";
@@ -55,9 +55,40 @@ export function NativeClipView({ doc, pendingEdits, capabilities, onEdited }: Na
   const [message, setMessage] = useState<string | null>(null);
   useNotSavedLine(pendingEdits, setMessage);
   const [resolving, setResolving] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const lockedRef = useRef(false);
+  const main = useRef<HTMLElement>(null);
+  const lockedValues = useRef(new WeakMap<HTMLInputElement, string>());
   useEffect(() => pendingEdits.register(submitted.current), [pendingEdits]);
+  useLayoutEffect(() => pendingEdits.register({
+    busy: () => false,
+    idle: async () => undefined,
+    lock: (next) => {
+      lockedRef.current = next;
+      if (next) {
+        lockedValues.current = new WeakMap();
+        for (const input of main.current?.querySelectorAll<HTMLInputElement>("input") ?? []) lockedValues.current.set(input, input.value);
+      }
+      setLocked(next);
+    },
+  }), [pendingEdits]);
 
+  const paused = (event: Event): boolean => {
+    if (!lockedRef.current) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.target instanceof HTMLInputElement) {
+      const value = lockedValues.current.get(event.target);
+      if (value !== undefined) event.target.value = value;
+    }
+    setMessage("Editing is paused while the current operation finishes; the attempted input was not applied.");
+    return true;
+  };
   const run = (command: NativeClipCommand, report: (message: string | null) => void = setMessage): Promise<boolean> => {
+    if (lockedRef.current) {
+      report("Editing is paused while the current operation finishes; the attempted change was not applied.");
+      return Promise.resolve(false);
+    }
     const finish = submitted.current.begin();
     const operation = queue.current.then(async () => {
       try {
@@ -88,6 +119,7 @@ export function NativeClipView({ doc, pendingEdits, capabilities, onEdited }: Na
     noun: "a clip field",
   });
   const save = async (): Promise<void> => {
+    if (lockedRef.current) { setMessage("Editing is paused while the current operation finishes; nothing was saved."); return; }
     try {
       const settled = await pendingEdits.settle("explicit");
       if (!settled.ok) { setMessage(`Not saved: ${settled.message}`); return; }
@@ -96,6 +128,7 @@ export function NativeClipView({ doc, pendingEdits, capabilities, onEdited }: Na
     } catch (error) { setMessage(problem(error)); }
   };
   const resolve = async (choice: "keep-local" | "reload"): Promise<void> => {
+    if (lockedRef.current) { setMessage("Editing is paused while the current operation finishes; nothing was changed."); return; }
     setResolving(true);
     try {
       const result = await whileFieldsWait(pendingEdits, async () => {
@@ -110,7 +143,7 @@ export function NativeClipView({ doc, pendingEdits, capabilities, onEdited }: Na
     } catch (error) { setMessage(problem(error)); }
     finally { setResolving(false); }
   };
-  const disabled = snapshot.readOnly !== null || snapshot.conflict !== null || snapshot.saving;
+  const disabled = locked || snapshot.readOnly !== null || snapshot.conflict !== null || snapshot.saving;
   const field = (path: Path, label: string, stored: string | number) => fields.field(JSON.stringify(path), label, stored, disabled);
   const colour = (path: Path, actual: { readonly r: number; readonly g: number; readonly b: number } | undefined, label: string, remove: JSX.Element) => <fieldset>
     <legend>{label}</legend>
@@ -128,10 +161,14 @@ export function NativeClipView({ doc, pendingEdits, capabilities, onEdited }: Na
     void run({ type: "remove-native-clip-property", path });
   };
   const clip = snapshot.clip;
-  return <main class="tkr-native-clip-editor" aria-label="Native animation clip" {...fields.events}>
+  return <main ref={main} class="tkr-native-clip-editor" aria-label="Native animation clip"
+    onBeforeInputCapture={paused}
+    onInputCapture={(event) => { if (!paused(event)) fields.events.onInputCapture(event); }}
+    onChange={(event) => { if (!paused(event)) fields.events.onChange(); }}
+    onFocusOut={(event) => { if (!lockedRef.current) fields.events.onFocusOut(event); }}>
     <header>
       <h1>Native animation clip</h1>
-      <CommandAction command="nativeClip.save" description="Write this native clip as it is now, with text still being typed." disabled={snapshot.saving || snapshot.readOnly !== null} run={() => { void save(); }} attributes={{ "data-editor-save": "true" }}>Save</CommandAction>
+      <CommandAction command="nativeClip.save" description="Write this native clip as it is now, with text still being typed." disabled={locked || snapshot.saving || snapshot.readOnly !== null} run={() => { void save(); }} attributes={{ "data-editor-save": "true" }}>Save</CommandAction>
       <p>Contract: {clip.contract} · version: {clip.version}</p>
     </header>
     {snapshot.readOnly !== null && <p role="status">Read only: {snapshot.readOnly.message}</p>}

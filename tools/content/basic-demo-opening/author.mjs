@@ -180,7 +180,7 @@ const SOURCES = [
     id: "hero-mum-archive",
     method: "imported",
     tool: null,
-    terms: "Copied unchanged from media/basic-demo. That folder records Jensen's corrected Hero and Mum directional sheets and an OpenAI image-generation study for Mum (OpenAI Terms of Use); generation details for the corrected sheets are not recorded there, so tool terms are not verified here.",
+    terms: "Jensen confirmed the supplied Hero and Mum artwork is CC0 (media/basic-demo/README.md). The generating provider, account and applicable terms for the corrected sheets were not recorded. The separately documented Mum study used OpenAI image generation; that does not establish which tools produced the corrected sheets.",
     inputs: ["media/basic-demo/Misc/characters/hero", "media/basic-demo/Misc/characters/mum", "media/basic-demo/Bitmap/characters"],
     modifications: "None. Only the clips and frames for Rowan and Mum world movement are included at their opening-contract paths.",
     licence: "cc0-art",

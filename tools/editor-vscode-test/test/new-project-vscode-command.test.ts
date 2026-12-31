@@ -219,7 +219,7 @@ test("the extension's New project command asks and writes through the workspace 
     const musicRow = rows.find((row) => row.id === "music");
     ok(musicRow !== undefined);
     equal(musicRow!.description, await expectedMusicWrites(), "the picker states the pack's real inventory");
-    match(musicRow!.detail, /Some source terms were not recorded, so the dedication holds only to the extent the project holds rights/);
+    match(musicRow!.detail, /Some source terms were not recorded; the copied notice says which/);
     doesNotMatch(musicRow!.detail, /Draft content|not for release/, "finished audio is not called a draft");
     const programsRow = rows.find((row) => row.id === "system-programs");
     ok(programsRow !== undefined);

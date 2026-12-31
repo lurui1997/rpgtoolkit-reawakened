@@ -65,6 +65,8 @@ export interface PendingEdits {
   holdsDraft(): boolean;
   /** Combined draft revision across registered views; increases when newer draft text is staged. */
   draftRevision(): number;
+  /** Hold text-entry locks until the returned release function is called. */
+  acquireLock(): () => void;
   /** Lock or unlock every registered view's text entry (see `PendingEditWork.lock`). */
   lock(locked: boolean): void;
 }
@@ -80,22 +82,40 @@ function refusalOf(works: readonly PendingEditWork[], reason: SettleReason | und
 export function createPendingEdits(): PendingEdits {
   const works = new Set<PendingEditWork>();
   let locked = false;
+  let holds = 0;
+  let applied = false;
+  const updateLock = (): void => {
+    const next = locked || holds > 0;
+    if (next === applied) return;
+    applied = next;
+    for (const work of works) work.lock?.(next);
+  };
   const busy = (): boolean => [...works].some((work) => work.busy());
   const holdsDraft = (): boolean => [...works].some((work) => work.holdsDraft?.() === true);
   const draftRevision = (): number => [...works].reduce((sum, work) => sum + (work.draftRevision?.() ?? 0), 0);
   return {
     register(work) {
       works.add(work);
-      if (locked) work.lock?.(true);
+      if (applied) work.lock?.(true);
       return () => void works.delete(work);
     },
     busy,
     holdsDraft,
     draftRevision,
+    acquireLock() {
+      holds += 1;
+      updateLock();
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        holds -= 1;
+        updateLock();
+      };
+    },
     lock(next) {
-      if (next === locked) return;
       locked = next;
-      for (const work of works) work.lock?.(locked);
+      updateLock();
     },
     async settle(reason) {
       // Every registered view hears the reason, busy or not: an explicit save applies the field being typed in, which no

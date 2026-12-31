@@ -1204,6 +1204,24 @@ test("pending edits settle only once every registered view is idle, including wo
   await pending.settle();
 });
 
+test("overlapping revert locks keep views locked until the last operation releases (#5491)", () => {
+  const pending = createPendingEdits();
+  const changes: boolean[] = [];
+  pending.register({ busy: () => false, idle: async () => undefined, lock: (value) => changes.push(value) });
+  const first = pending.acquireLock();
+  const second = pending.acquireLock();
+  const late: boolean[] = [];
+  pending.register({ busy: () => false, idle: async () => undefined, lock: (value) => late.push(value) });
+  pending.lock(true);
+  first();
+  first();
+  second();
+  deepEqual(changes, [true], "the separate host lock still holds");
+  pending.lock(false);
+  deepEqual(changes, [true, false]);
+  deepEqual(late, [true, false], "a view attached while locked receives the same state");
+});
+
 test("Save All writes an edit a view still holds, instead of finding its document clean (#2613)", HELD, async () => {
   const host = createMemoryPlatformServices({ files: { [PATH]: exampleMain(9) }, capabilities: [] });
   const workspace = createDocumentWorkspace({ projectId: identity.projectId, services: host });
